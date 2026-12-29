@@ -455,7 +455,10 @@ exports.render_dealers_list =  async (req, res) => {
                 res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
             });
     } else {
-        await Dealer.find({})
+        // Keep list opt-outs out of both the directory and its Email All Dealers form.
+        const excludedIds = (process.env.STEVE_DEALER_LIST_EXCLUDE_IDS || '')
+            .split(',').map(id => id.trim()).filter(id => /^[a-f0-9]{24}$/i.test(id));
+        await Dealer.find({ _id: { $nin: excludedIds } })
             .then((dealers) => {
                 dealersList = dealers;
             })
