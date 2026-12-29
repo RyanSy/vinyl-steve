@@ -226,85 +226,106 @@ exports.save_rsvp = async (req, res, next) => {
     res.render('rsvp-confirmation', dataObject);
 };
 
-exports.show_edit_rsvp_page = async (req, res) => {
-    const id = req.body.id;
-    const email = req.body.email;
-    // show info from dealer db
-    const dealer = await Dealer.findOne({ email: email});
-    const dealerShows = dealer.shows;
-    const dealerShow = await dealerShows.find(dealerShow => dealerShow.id === id);
+// Inventory and the original table count belong to the show. The dealer copy can lag.
+class EditError extends Error {}
+const stale = 'This reservation has changed. Reopen it to check the latest table count before saving.';
+const paidLock = 'Paid reservations are locked. Please contact the show organizer to change your tables.';
+const validKey = v => typeof v === 'string' && /^[a-f0-9]{24}$/.test(v);
 
-    // show info from show db
-    const show = await Show.findOne({ _id: id });
-    const showObject = helperFunctions.createShowObject(show);
-    const numberOfTablesForRent = show.number_of_tables_for_rent;
-    const maxTablesPerDealer = show.max_tables_per_dealer;
-    let tablesAvailable = true;
-    if (numberOfTablesForRent == 0) {
-        tablesAvailable = false;
-    }
-
-    res.render('edit-rsvp', {
-        rsvpId: req.body.rsvp_id,
-        name: req.session.name,
-        image: req.session.image,
-        email: email,
-        dealerShow: dealerShow,
-        show: showObject,
-        maxTablesPerDealer: maxTablesPerDealer, 
-        tablesAvailable: tablesAvailable
-    });
+function editProblem(req, res, next, error) {
+    if (!(error instanceof EditError)) return next(error);
+    const back = req.baseUrl === '/admin' && validKey(req.body.id)
+        ? '/admin/rsvp-list/' + req.body.id : '/my-rsvps';
+    return res.status(409).render('edit-rsvp', { editError: error.message, back,
+        name: req.session.name, image: req.session.image, email: req.session.email });
 }
 
-exports.update_rsvp = async (req, res, next) => {
+async function readBooking(req, session = null) {
+    const { id, rsvp_id: key } = req.body;
     const admin = req.baseUrl === '/admin';
-    if (admin && !require('./dealerController').isShowAdmin(req)) return res.sendStatus(403);
-    const { id, rsvp_id: rsvpId, notes } = req.body;
-    const email = admin ? req.body.email : req.session.email;
-    const previous = Number(req.body.old_number_of_tables);
-    const count = Number(req.body.number_of_tables);
-    const back = admin ? '/admin/rsvp-list/' + id : '/my-rsvps';
-    if (!/^[a-f0-9]{24}$/i.test(id)) return res.sendStatus(400);
-    if (!/^[a-f0-9]{24}$/i.test(rsvpId)) return res.redirect(back);
-    if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(previous) || previous < 0) {
-        return res.sendStatus(400);
+    if (!validKey(id) || !validKey(key)) throw new EditError(stale);
+    const show = await Show.findById(id).session(session).lean();
+    const row = show?.dealer_rsvp_list.find(r => String(r._id) === key);
+    const owner = req.oidc?.user?.email || req.session.email;
+    if (!row || (!admin && (!owner || row.email !== owner))) throw new EditError(stale);
+    const dealer = row.email ? await Dealer.findOne({email: row.email}).session(session).lean() : null;
+    const copies = dealer?.shows.filter(s => s.id === id) || [];
+    if (row.paid || copies.some(s => s.paid)) throw new EditError(paidLock);
+    if (copies.length > 1 || (!admin && !copies.length)) {
+        throw new EditError('We could not match this reservation to one dealer entry. Please contact the show organizer.');
     }
-    const match = { _id: rsvpId, number_of_tables: previous };
-    if (!admin) {
-        if (!email) return res.sendStatus(403);
-        match.email = email;
-        match.paid = { $ne: true };
-    }
-    const change = previous - count;
-    const filter = { _id: id, dealer_rsvp_list: { $elemMatch: match } };
-    if (change < 0) filter.number_of_tables_for_rent = { $gte: -change };
+    const current = row.number_of_tables;
+    if (!Number.isSafeInteger(current) || current < 0) throw new EditError(stale);
+    const free = Math.max(0, show.number_of_tables_for_rent ?? 0);
+    const limit = show.max_tables_per_dealer ?? current + free;
+    const max = Math.max(current, Math.min(limit, current + free));
+    const reason = free === 0 ? 'This show is sold out.' : 'You’re at the dealer limit.';
+    const tableHelp = max > current ? 'You can reserve up to ' + max + ' in total right now.' :
+        reason + (current > 1 ? ' You can still reduce your reservation.' : ' No additional tables are available to you.');
+    return { show, row, dealer, copy: copies[0], current, max, tableHelp, admin };
+}
+
+exports.show_edit_rsvp_page = async (req, res, next) => {
     try {
-        const rentDue = count * Number(req.body.table_rent);
-        const before = await Show.findOneAndUpdate(filter, {
-            $set: {
-                'dealer_rsvp_list.$.number_of_tables': count,
-                'dealer_rsvp_list.$.notes': notes,
-                'dealer_rsvp_list.$.rent_due': rentDue
-            },
-            $inc: { number_of_tables_for_rent: change }
-        }, { new: false });
-        if (!before) return res.status(409).send('Reservation or availability changed. Please refresh your reservations and try again.');
-        const row = before.dealer_rsvp_list.find(r => String(r._id) === rsvpId);
-        if (row.email) {
-            await Dealer.updateOne({ email: row.email, 'shows.id': id }, { $set: {
-                'shows.$.number_of_tables': count,
-                'shows.$.notes': notes,
-                'shows.$.rent_due': rentDue
-            } });
+        const {show, row, max, tableHelp} = await readBooking(req);
+        return res.render('edit-rsvp', {
+            name: req.session.name, image: req.session.image, email: row.email,
+            rsvpId: String(row._id), dealerShow: row, show: helperFunctions.createShowObject(show),
+            maxTablesPerDealer: max, tableHelp
+        });
+    } catch (error) { return editProblem(req, res, next, error); }
+};
+
+exports.update_rsvp = async (req, res, next) => {
+    const bookings = require('./dealerController');
+    const admin = req.baseUrl === '/admin';
+    if (admin && !bookings.isShowAdmin(req)) return res.sendStatus(403);
+    const {id, notes} = req.body;
+    const count = Number(req.body.number_of_tables);
+    try {
+        if (!Number.isSafeInteger(count) || count < 1) {
+            throw new EditError('Enter a whole number of tables, at least 1. To cancel, use Delete in My RSVPs.');
         }
+        // Recheck availability on transaction retries. Never send email inside a retry.
+        const result = await Show.db.transaction(async session => {
+            const {show, row, dealer, copy, current, max, tableHelp} = await readBooking(req, session);
+            if (Number(req.body.old_number_of_tables) !== current) throw new EditError(stale);
+            if (count > max) throw new EditError('Your change was not saved. ' + tableHelp + ' Reopen the reservation to try again.');
+            const released = current - count;
+            const rate = show.table_rent;
+            if (released && (!Number.isFinite(rate) || rate < 0)) {
+                throw new EditError('Please contact the organizer to verify the table rent before changing this reservation.');
+            }
+            // Apply only the difference so an existing fixed discount survives an edit.
+            const oldRent = row.rent_due ?? current * rate;
+            const rent = released ? Math.max(0, Math.round((oldRent - released * rate) * 100) / 100) : oldRent;
+            if (!Number.isFinite(rent)) throw new EditError('Please contact the organizer to confirm the table rent.');
+            const match = {_id: row._id, number_of_tables: current, paid: {$ne: true}};
+            const filter = {_id: id, dealer_rsvp_list: {$elemMatch: match}};
+            if (released < 0) filter.number_of_tables_for_rent = {$gte: -released};
+            const updated = await Show.findOneAndUpdate(filter, {
+                $set: {'dealer_rsvp_list.$.number_of_tables': count,
+                       'dealer_rsvp_list.$.notes': notes ?? row.notes,
+                       'dealer_rsvp_list.$.rent_due': rent},
+                $inc: {number_of_tables_for_rent: released}
+            }, {new: true, session});
+            if (!updated) throw new EditError(stale);
+            if (copy) {
+                const saved = await Dealer.updateOne({_id: dealer._id,
+                    shows: {$elemMatch: {_id: copy._id, id, paid: {$ne: true}}}},
+                    {$set: {'shows.$.number_of_tables': count, 'shows.$.notes': notes ?? row.notes,
+                            'shows.$.rent_due': rent}}, {session});
+                if (saved.matchedCount !== 1) throw new EditError(stale);
+            }
+            return {updated, released};
+        });
+        if (result.released > 0) await bookings.notifyOpening(result.updated, result.released);
         if (admin) {
             req.flash('rsvpUpdated', 'RSVP has been updated.');
-            return res.redirect(back);
+            return res.redirect('/admin/rsvp-list/' + id);
         }
         return next();
-    } catch (err) {
-        return next(err);
-    }
+    } catch (error) { return editProblem(req, res, next, error); }
 };
 
 exports.render_update_confirmation = (req, res) => {
