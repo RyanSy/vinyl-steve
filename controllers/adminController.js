@@ -6,98 +6,84 @@ const moment = require('moment');
 const helper_functions = require('../util/helperFunctions');
 // const cron = require('node-cron');
 
+// Keep the edit scope identical to the dashboard's organizer groups.
+function dashboardOwners(email) {
+    if (['clubmekon@gmail.com', 'recordriots@gmail.com', 'ryanb.sy@gmail.com'].includes(email))
+        return ['mayfieldmouse', 'ryan sy'];
+    if (['exilecds@optonline.net', 'johnbastone@optonline.net', 'recordshowmania@gmail.com'].includes(email))
+        return ['john bastone'];
+    return [];
+}
+
+exports.setAvailability = async (req, res, next) => {
+    try {
+        const owners = dashboardOwners(req.oidc.user.email);
+        // A cross-site HTML form cannot send this JSON-only custom header.
+        if (!owners.length || req.get('X-VinylSteve') !== 'dashboard' || !req.is('application/json'))
+            return res.sendStatus(403);
+        const { id } = req.params;
+        const { date, available, previous, reserved, notify } = req.body || {};
+        const valid = n => Number.isSafeInteger(n) && n >= 0;
+        if (!/^[a-f0-9]{24}$/i.test(id) || typeof date !== 'string' ||
+            !moment(date, 'YYYY-MM-DD', true).isValid() ||
+            ![previous, reserved, available].every(valid) || !valid(available + reserved) ||
+            available === previous || typeof notify !== 'boolean' || (notify && available < previous))
+            return res.sendStatus(400);
+
+        // Compare both figures at write time so a booking or another edit wins over a stale form.
+        const show = await Show.findOneAndUpdate({
+            _id: id, posted_by: { $in: owners }, rsvp: true,
+            date: { $eq: date, $gte: moment().format('YYYY-MM-DD') },
+            number_of_tables_for_rent: previous,
+            $expr: { $eq: [{ $sum: '$dealer_rsvp_list.number_of_tables' }, reserved] }
+        }, { $set: { number_of_tables_for_rent: available } }, { new: true }).lean();
+        if (!show) return res.sendStatus(409);
+
+        let message = show.name + ' (' + date + ') updated. ' + available + ' available, ' + reserved + ' reserved.';
+        if (notify && show.waiting_list?.length) {
+            try {
+                await bookings.notifyOpening(show, available - previous);
+                message += ' Waiting list notification requested.';
+            } catch (err) {
+                message += ' Check the waiting list. Notification could not be completed.';
+            }
+        }
+        req.flash('messageSent', message);
+        return res.json({ available });
+    } catch (err) { return next(err); }
+};
+
 // render admin dashboard
 exports.render_admin_dashboard = async (req, res, next) => {
     try {
-    const todaysDate = moment().format('YYYY-MM-DD');
-    const name = req.oidc.user.name || '';
-    // *** TODO *** find fallbak image
-    const image = req.oidc.user.picture || '';
-    const email = req.oidc.user.email || '';
+        const todaysDate = moment().format('YYYY-MM-DD');
+        const name = req.oidc.user.name || '';
+        // *** TODO *** find fallbak image
+        const image = req.oidc.user.picture || '';
+        const email = req.oidc.user.email || '';
 
-    let isAdmin = false;
-
-    // admin accounts
-    if (
-        email == 'clubmekon@gmail.com' ||
-        email == 'recordriots@gmail.com' ||
-        email == 'recordshowmania@gmail.com' ||
-        email == 'exilecds@optonline.net' ||
-        email == 'ryanb.sy@gmail.com' ||
-        email == 'johnbastone@optonline.net'
-    ) {
-        isAdmin = true;
-    }
-
-    let shows, activityOwners;
-
-    // find future shows from db depending on user
-    if (email == 'clubmekon@gmail.com' || email == 'recordriots@gmail.com' || email == 'ryanb.sy@gmail.com') {
-        activityOwners = ['mayfieldmouse', 'ryan sy'];
-        shows = await Show.find({
-            $and: [
-                { date: { $gte: todaysDate } },
-                { $or: [{posted_by: 'mayfieldmouse'}, {posted_by: 'ryan sy'}] }
-            ]
+        const activityOwners = dashboardOwners(email);
+        if (!activityOwners.length) return res.status(403).send('Unauthorized');
+        const shows = await Show.find({
+            date: { $gte: todaysDate }, posted_by: { $in: activityOwners }
         });
-    }
 
-    if (email == 'exilecds@optonline.net' || email == 'johnbastone@optonline.net' || email == 'recordshowmania@gmail.com') {
-        activityOwners = ['john bastone'];
-        shows = await Show.find({
-            $and: [
-                { date: { $gte: todaysDate } },
-                { posted_by: 'john bastone'}
-            ]
+        const pastShows = await Show.find({
+            date: { $gte: '2024-06-01', $lte: todaysDate },
+            posted_by: activityOwners[0]
         });
-    }
-
-    let dataObject;
-
-    if (isAdmin) {
-        const showsArray = helper_functions.createShowsArray(shows);
-        const showsArraySorted = helper_functions.sortByDateStart(showsArray);
-
-        // find past shows from db depending on user
-        let pastShows;
-
-        if (email == 'clubmekon@gmail.com' || email == 'recordriots@gmail.com' || email == 'ryanb.sy@gmail.com') {
-            pastShows = await Show.find({
-                $and: [
-                    { date: { $gte: '2024-06-01', $lte: todaysDate } },
-                    { posted_by: 'mayfieldmouse'}
-                ],
-            });
-        }
-        if (email == 'exilecds@optonline.net' || email == 'johnbastone@optonline.net' ||  email == 'recordshowmania@gmail.com') {
-            pastShows = await Show.find({
-                $and: [
-                    { date: { $gte: '2024-06-01', $lte: todaysDate } },
-                    { posted_by: 'john bastone'}
-                ],
-            });
-        }
-
-        const pastShowsArray = helper_functions.createShowsArray(pastShows);
-        const pastShowsArraySorted = helper_functions.sortByDateEnd(pastShowsArray);
-
-        dataObject = {
-            name: name,
-            image: image,
-            shows: showsArraySorted,
-            pastShows: pastShowsArraySorted,
-            isAdmin: isAdmin,
+        const dataObject = {
+            name, image, isAdmin: true,
+            shows: helper_functions.sortByDateStart(helper_functions.createShowsArray(shows)),
+            pastShows: helper_functions.sortByDateEnd(helper_functions.createShowsArray(pastShows)),
             messageSent: req.flash('messageSent')
         };
-    } else {
-        return res.status(403).send('Unauthorized');
-    }
-    const dashboard = require('./dashboard');
-    if (dashboard.classic(req,res,'admin')) return res.render('admin',dataObject);
-    const overview = dashboard.admin(dataObject,shows);
-    try { Object.assign(overview, await dashboard.activity(activityOwners, req.query.activity)); }
-    catch { overview.activityUnavailable = true; }
-    return res.render('admin-dashboard',overview);
+        const dashboard = require('./dashboard');
+        if (dashboard.classic(req,res,'admin')) return res.render('admin',dataObject);
+        const overview = dashboard.admin(dataObject,shows);
+        try { Object.assign(overview, await dashboard.activity(activityOwners, req.query.activity)); }
+        catch { overview.activityUnavailable = true; }
+        return res.render('admin-dashboard',overview);
     } catch (err) { return next(err); }
 };
 
