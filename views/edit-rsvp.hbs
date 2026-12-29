@@ -12,6 +12,10 @@
     <hr>
 
     <div class="px-3 pt-3 pb-3">
+        {{#if editError}}
+        <div role="alert" class="alert alert-warning">{{editError}}</div>
+        <a class="btn btn-primary" href="{{back}}">Return to reservations</a>
+        {{else}}
         <p>
             <h4>{{show.name}}</h4>
         </p>
@@ -37,19 +41,17 @@
         <form id="rsvpForm" action="/update-rsvp" method="post">
             <input type="hidden" name="id" value="{{show.id}}">
             <input type="hidden" name="rsvp_id" value="{{rsvpId}}">
-            <input type="hidden" name="table_rent" value="{{show.table_rent}}">
-            <input type="hidden" name="email" value="{{email}}">
             <input type="hidden" name="old_number_of_tables" value="{{dealerShow.number_of_tables}}">
 
-            <div class="form-group col-4 col-md-2 mb-3">
-                <label for="number_of_tables">* Number Of Tables: </label>
-                {{#if tablesAvailable}}
-                    <input class="form-control" type="number" min="1" name="number_of_tables" max="{{maxTablesPerDealer}}" value="{{dealerShow.number_of_tables}}" required>
-                    <div class="form-text text-white">* Required - Max: {{maxTablesPerDealer}}</div>
-                {{else}}
-                    <input class="form-control" type="number" min="1" name="number_of_tables" max="{{maxTablesPerDealer}}" value="{{dealerShow.number_of_tables}}" readonly>
-                    <small>Tables are currently sold out.</small>
-                {{/if}}
+            <div class="form-group col-lg-6 mb-3">
+                <label for="number_of_tables">Number of tables</label>
+                <input class="form-control" style="max-width:10rem" type="number" id="number_of_tables"
+                    name="number_of_tables" min="1" step="1" max="{{maxTablesPerDealer}}"
+                    value="{{dealerShow.number_of_tables}}" aria-describedby="tableHelp" required>
+                <div id="tableHelp" class="mt-2">
+                    <strong>You have {{dealerShow.number_of_tables}} reserved.</strong> {{tableHelp}}
+                    To cancel the entire reservation, choose Delete in <a href="/my-rsvps">My RSVPs</a>.
+                </div>
             </div>
 
             <div class="form-group col-lg-6 mb-3">
@@ -58,8 +60,6 @@
                 <div class="form-text text-white">Please note, special requests cannot be guaranteed.</div>
             </div>
 
-            <input id="paidInput" type="hidden" name="paid" value="false">
-
             <div class="form-group pt-3 pb-3">
                 <button id="rsvpFormSubmitButton" type="submit" class="btn btn-primary">Save RSVP</button>
             </div>
@@ -67,17 +67,8 @@
 
         <br>
 
-        <div class="container my-3">
-            <p>
-                * Please note - outstanding table rent will be collected around 2 PM at the show.
-            </p>
-
-            <p>
-                Additionally, all reservations are subject to approval by Record Riots. If you don't hear from us within
-                48 hours of making your reservation, you are CONFIRMED. At that point there's NO NEED to reach out to
-                confirm verbally with Steve or anyone else. Thanks for supporting Record Riots!
-            </p>
-        </div>
+        <a href="/my-rsvps">Back to My RSVPs without saving</a>
+        {{/if}}
     </div>
 </div>
 
