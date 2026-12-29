@@ -1,7 +1,7 @@
 const Show = require('../models/show');
 const Dealer = require('../models/dealer');
 // const Rsvp = require('../models/rsvp');
-const WaitlistEvent = require('../models/waitlistEvent');
+const bookings = require('./dealerController');
 const moment = require('moment');
 const todaysDate = moment().format('YYYY-MM-DD');
 const helper_functions = require('../util/helperFunctions');
@@ -181,104 +181,28 @@ exports.render_rsvp_list = async (req, res) => {
         });
 };
 
-// add dealer
-exports.add_dealer_rsvp = async (req, res) => {
-    const id = req.body.id;
-    const name = req.body.name;
-    const email = req.body.email;
-    const dealerNotes = req.body.notes;
-    const tableRent = req.body.table_rent;
-    const numberOfTablesForRent = Number(req.body.number_of_tables_for_rent);
-    const numberOfTables = Number(req.body.number_of_tables);
-    const newNumberOfTablesForRent = numberOfTablesForRent - numberOfTables;
-
-    // if adding dealer tables doesn't bring total availabe to a negative amount, save rsvp to shows db
-    if (newNumberOfTablesForRent >= 0) {
-        const show = await Show.find({ _id: id });
-        const dealerRsvp = {
-            name: name,
-            email: email,
-            notes: dealerNotes,
-            number_of_tables: numberOfTables,
-            rent_due: numberOfTables * tableRent
-        };
-        show[0].number_of_tables_for_rent = newNumberOfTablesForRent;
-        show[0].dealer_rsvp_list.addToSet(dealerRsvp);
-        show[0].save().catch((err) => {
-            console.log(err);
-            res.send('error');
-        });
-    
-        req.flash('dealerAdded', 'Dealer has been added.');    
-    } else {
-        req.flash('notEnoughTables', 'Insufficient tables available.');
+// Add against current availability, even when this page has been open for a while.
+exports.add_dealer_rsvp = async (req, res, next) => {
+    if (!bookings.isShowAdmin(req)) return res.sendStatus(403);
+    const { id, name, email, notes } = req.body;
+    const count = Number(req.body.number_of_tables);
+    if (!Number.isSafeInteger(count) || count < 1) return res.sendStatus(400);
+    try {
+        const result = await Show.updateOne(
+            { _id: id, number_of_tables_for_rent: { $gte: count } },
+            { $inc: { number_of_tables_for_rent: -count },
+              $push: { dealer_rsvp_list: { name, email, notes, number_of_tables: count,
+                  rent_due: count * Number(req.body.table_rent) } } }
+        );
+        if (result.modifiedCount) req.flash('dealerAdded', 'Dealer has been added.');
+        else req.flash('notEnoughTables', 'Insufficient tables available.');
+        return res.redirect('/admin/rsvp-list/' + id);
+    } catch (err) {
+        return next(err);
     }
-
-    res.redirect(`/admin/rsvp-list/${id}`);
 };
 
-// delete dealer
-exports.delete_dealer_rsvp = async (req, res) => {
-    const id = req.body.id;
-    const name = req.body.name;
-    const email = req.body.email;
-    const numberOfTablesForRent = req.body.number_of_tables_for_rent;
-    const numberOfTables = req.body.number_of_tables;
-    const newNumberOfTablesForRent = Number(numberOfTablesForRent) + Number(numberOfTables);
-    const showName = req.body.show_name;
-    const showDate = req.body.show_date;
-
-    // update show db
-    const showFilter = {
-        _id: id,
-    };
-    const showUpdate = {
-        $pull: {
-            dealer_rsvp_list: {
-                name: name,
-            },
-        },
-        number_of_tables_for_rent: newNumberOfTablesForRent,
-    };
-    await Show.updateOne(showFilter, showUpdate).catch((err) => {
-        console.log(err);
-        res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-    });
-
-    // update dealer db
-    const dealerFilter = {
-        email: email,
-    };
-    const dealerUpdate = {
-        $pull: {
-            shows: {
-                id: id,
-            },
-        },
-    };
-    await Dealer.updateOne(dealerFilter, dealerUpdate).catch((err) => {
-        console.log(err);
-        res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-    });
-
-    async function main() {
-        await transporter.sendMail({
-            from: '"Vinyl Steve" <info@vinylsteve.com>', // sender address
-            to: 'ryanbsy@gmail.com', 
-            subject: 'Vinyl Steve Cancellation', // subject line
-            text: `${name} has canceled their RSVP for "${showName}" on ${showDate}.`, // plain text body
-            /**
-             * html:// html body
-             *  */ 
-        });
-    }
-
-    main().catch(console.error);
-
-    req.flash('dealerDeleted', 'Dealer has been deleted.');
-
-    res.redirect(`/admin/rsvp-list/${id}`);
-};
+exports.delete_dealer_rsvp = (req, res, next) => bookings.cancelBooking(req, res, next, true);
 
 // render print view
 exports.render_rsvp_print_view = async (req, res) => {
@@ -332,53 +256,7 @@ exports.render_waiting_list = async (req, res) => {
     res.render('waitinglist', dataObject);
 };
 
-// delete from waiting list
-exports.delete_from_waiting_list = async (req, res) => {
-    const showId = req.body.show_id;
-    const userId = req.body.user_id;
-
-    // read the show + matching waiting_list entry first so we still have
-    // the dealer's name/email and the show's name/date/posted_by to log,
-    // since $pull below removes that entry from the document entirely
-    const show = await Show.findOne({ _id: showId });
-    const waitlistEntry = show ? show.waiting_list.find((entry) => entry.user_id === userId) : null;
-
-    // update show db
-    const filter = {
-        _id: showId,
-    };
-    const update = {
-        $pull: {
-            waiting_list: {
-                user_id: userId,
-            },
-        }
-    };
-
-    await Show.updateOne(filter, update).catch((err) => {
-        console.log(err);
-        res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-    });
-
-    // log waitlist leave (admin-removed) for the daily summary email
-    if (show && waitlistEntry) {
-        const waitlistLeaveEvent = new WaitlistEvent({
-            name: waitlistEntry.name,
-            email: waitlistEntry.email,
-            show: show.name,
-            date: show.date,
-            posted_by: show.posted_by,
-            action: 'left',
-            eventAt: new Date()
-        });
-
-        await waitlistLeaveEvent.save().catch((err) => {
-            console.log(err);
-        });
-    }
-
-    res.redirect(`/admin/waitinglist/${showId}`);
-}
+exports.delete_from_waiting_list = (req, res, next) => bookings.leaveQueue(req, res, next, true);
 
 // save discount
 exports.save_discount = async (req, res) => {
