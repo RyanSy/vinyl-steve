@@ -8,13 +8,6 @@
 {{#if messageSent}}<div role="status" class="alert alert-success">{{messageSent}}</div>{{/if}}
 <div class="heading"><div><h1>Show overview</h1><span>{{name}} · Upcoming shows ({{shows.length}})</span></div>
 <a class="button dark" href="/admin/dealers-list"><i class="bi bi-search"></i> Find a dealer</a></div>
-<div class="metrics">
-<section>Tables reserved <i class="bi bi-grid"></i><strong class="big">{{taken}} / {{total}}</strong><span>{{open}} available</span></section>
-<section>Waiting list <i class="bi bi-clock"></i><strong class="big danger">{{queue}}</strong><span>Sold-out shows · {{sold}}</span></section>
-<section>Rent collected <i class="bi bi-credit-card"></i><strong class="big good">{{paidTotal}}</strong><span>Marked paid</span></section>
-<section>Rent due <i class="bi bi-receipt"></i><strong class="big">{{balance}}</strong><span>{{gross}} booked rent</span></section>
-</div>
-{{#if unknown}}<p class="alert alert-warning">Bookings missing a rent amount ({{unknown}}) are excluded from rent totals.</p>{{/if}}
 <div class="spread">
 <div>
 <section class="listbox">
