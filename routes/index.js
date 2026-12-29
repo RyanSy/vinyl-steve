@@ -41,7 +41,7 @@ router.get('/home', requiresAuth(), dealer_controller.check_if_dealer_exists, sh
 router.get('/show/:id', requiresAuth(), show_controller.list_show);
 
 // render dealer rsvps - user view
-router.get('/my-rsvps', requiresAuth(), dealer_controller.show_dealer_rsvps);
+router.get('/my-rsvps', requiresAuth(), payment_controller.paypalOptions, dealer_controller.show_dealer_rsvps);
 
 // delete dealer rsvp - by user 
 router.post('/delete-rsvp', requiresAuth(), dealer_controller.delete_rsvp, (req, res) => { res.redirect('/my-rsvps') });
@@ -78,6 +78,9 @@ router.get('/discount/:id', requiresAuth(), dealer_controller.render_discount_pa
 router.post('/save-discount', requiresAuth(), dealer_controller.save_discount);
 
 // create stripe checkout session
+router.post('/paypal/orders', requiresAuth(), payment_controller.paypalCreate);
+router.post('/paypal/capture', requiresAuth(), payment_controller.paypalCapture);
+router.post('/paypal/webhook', payment_controller.paypalWebhook);
 router.post('/create-checkout-session', requiresAuth(), payment_controller.create_checkout_session);
 
 // payment confirmation
