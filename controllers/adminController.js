@@ -9,10 +9,10 @@ const helper_functions = require('../util/helperFunctions');
 
 // render admin dashboard
 exports.render_admin_dashboard = async (req, res) => {
-    const name = JSON.stringify(req.oidc.user.name).replace(/"/g, '');
+    const name = req.oidc.user.name || '';
     // *** TODO *** find fallbak image
-    const image = JSON.stringify(req.oidc.user.picture).replace(/"/g, '');
-    const email = JSON.stringify(req.oidc.user.email).replace(/"/g, '');
+    const image = req.oidc.user.picture || '';
+    const email = req.oidc.user.email || '';
 
     let isAdmin = false;
 
@@ -95,10 +95,10 @@ exports.render_admin_dashboard = async (req, res) => {
 
 // render rsvp list
 exports.render_rsvp_list = async (req, res) => {
-    const name = JSON.stringify(req.oidc.user.name).replace(/"/g, '');
+    const name = req.oidc.user.name || '';
     // *** TODO *** find fallbak image
-    const image = JSON.stringify(req.oidc.user.picture).replace(/"/g, '');
-    const email = JSON.stringify(req.oidc.user.email).replace(/"/g, '');
+    const image = req.oidc.user.picture || '';
+    const email = req.oidc.user.email || '';
 
     let isAdmin = false;
 
@@ -238,10 +238,10 @@ exports.render_rsvp_print_view = async (req, res) => {
 
 // render waiting list
 exports.render_waiting_list = async (req, res) => {
-    const name = JSON.stringify(req.oidc.user.name).replace(/"/g, '');
+    const name = req.oidc.user.name || '';
     // *** TODO *** find fallbak image
-    const image = JSON.stringify(req.oidc.user.picture).replace(/"/g, '');
-    const email = JSON.stringify(req.oidc.user.email).replace(/"/g, '');
+    const image = req.oidc.user.picture || '';
+    const email = req.oidc.user.email || '';
 
     const show = await Show.find({ _id: req.params.id });
     const dataObject = {
@@ -316,10 +316,10 @@ exports.delete_discount = async (req, res) => {
 
 // render dealers list
 exports.render_dealers_list =  async (req, res) => {
-    const name = JSON.stringify(req.oidc.user.name).replace(/"/g, '');
+    const name = req.oidc.user.name || '';
     // *** TODO *** find fallbak image
-    const image = JSON.stringify(req.oidc.user.picture).replace(/"/g, '');
-    const email = JSON.stringify(req.oidc.user.email).replace(/"/g, '');
+    const image = req.oidc.user.picture || '';
+    const email = req.oidc.user.email || '';
     
     let dealersList;
 
