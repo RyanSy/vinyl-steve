@@ -3,12 +3,13 @@ const Dealer = require('../models/dealer');
 // const Rsvp = require('../models/rsvp');
 const bookings = require('./dealerController');
 const moment = require('moment');
-const todaysDate = moment().format('YYYY-MM-DD');
 const helper_functions = require('../util/helperFunctions');
 // const cron = require('node-cron');
 
 // render admin dashboard
-exports.render_admin_dashboard = async (req, res) => {
+exports.render_admin_dashboard = async (req, res, next) => {
+    try {
+    const todaysDate = moment().format('YYYY-MM-DD');
     const name = req.oidc.user.name || '';
     // *** TODO *** find fallbak image
     const image = req.oidc.user.picture || '';
@@ -87,10 +88,15 @@ exports.render_admin_dashboard = async (req, res) => {
             messageSent: req.flash('messageSent')
         };
     } else {
-        res.send('Unauthorized');
+        return res.status(403).send('Unauthorized');
     }
-
-    isAdmin ? res.render('admin', dataObject) : res.send('Unauthorized');
+    const dashboard = require('./dashboard');
+    if (dashboard.classic(req,res,'admin')) return res.render('admin',dataObject);
+    const overview = dashboard.admin(dataObject,shows);
+    try { overview.activity = await dashboard.activity(shows); }
+    catch { overview.activityUnavailable = true; }
+    return res.render('admin-dashboard',overview);
+    } catch (err) { return next(err); }
 };
 
 // render rsvp list
@@ -392,3 +398,4 @@ exports.edit_archive_notes = async (req, res, next) => {
 
     next();
 };
+

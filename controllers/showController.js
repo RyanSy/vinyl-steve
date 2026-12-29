@@ -33,6 +33,7 @@ exports.list_shows = async (req, res) => {
         email: req.session.email,
         shows: showsArraySorted,
         isLoggedIn: true,
+        classic: req.cookies?.vs_dealer === "classic",
         profileUpdated: req.flash('profileUpdated'),
         messageSent: req.flash('messageSent'),
         isAdmin: isAdmin

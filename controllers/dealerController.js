@@ -152,12 +152,16 @@ exports.show_dealer_rsvps = async (req, res, next) => {
             return next(Object.assign(new Error(), { code: 'DEALER_SESSION_MISMATCH', status: 401 }));
         }
         const allShows = dealer.shows || [];
+        // Load upcoming reservations together, regardless of how many years of shows are on file.
+        const ids = allShows.map(row=>row.id).filter(id=>/^[a-f0-9]{24}$/i.test(id));
+        const docs = await Show.find({_id:{$in:ids},date:{$gte:moment().format('YYYY-MM-DD')}});
+        const upcoming = new Map(docs.map(doc=>[String(doc._id),doc]));
 
         for (let i = 0; i < allShows.length; i++) {
             const dealerShow = allShows[i];
             
             // Fetch the full show details using the ID stored in the dealer's array
-            const showData = await Show.findOne({ _id: dealerShow.id }); 
+            const showData = upcoming.get(String(dealerShow.id));
 
             if (showData) {
                 const rawDate = showData.date; // Assuming this is in a sortable format like YYYY-MM-DD
@@ -172,14 +176,14 @@ exports.show_dealer_rsvps = async (req, res, next) => {
                 if (moment().isSameOrBefore(rawDate, 'day')) {
                     const booking = showData.dealer_rsvp_list.find(row => row.email === email);
                     if (booking) {
-                        shows.push({ ...dealerShow.toObject(), rsvp_id: String(booking._id),
+                        shows.push({ ...dealerShow.toObject(), venue:showData.venue,
+                            hours:showData.start && showData.end ? moment(showData.start,'HH:mm').format('LT')+' – '+moment(showData.end,'HH:mm').format('LT') : '',
+                            info:showData.dealer_information, name:showData.name, rsvp_id: String(booking._id),
                             number_of_tables: booking.number_of_tables, rent_due: booking.rent_due ?? dealerShow.rent_due,
                             paid: booking.paid || dealerShow.paid });
                     }
                 } 
                 // Past shows are now ignored and not added to the 'shows' array.
-            } else {
-                console.log(`Show with ID ${dealerShow.id} not found and was skipped.`);
             }
         }
 
@@ -226,7 +230,10 @@ exports.show_dealer_rsvps = async (req, res, next) => {
         discountSuccess: req.flash('discountSuccess'),
     }
 
-    res.render('my-rsvps', dataObject);
+    const dashboard = require('./dashboard');
+    if (dashboard.classic(req,res,'dealer')) return res.render('my-rsvps',dataObject);
+    dataObject.isAdmin = exports.isShowAdmin(req);
+    return res.render('dealer-dashboard', dashboard.dealer(dataObject));
 }
 
 exports.isShowAdmin = req => [
@@ -521,3 +528,4 @@ exports.save_profile = async (req, res) => {
 
     res.redirect('/home');
 }
+
