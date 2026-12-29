@@ -65,23 +65,72 @@ exports.check_if_dealer_exists = async (req, res, next) => {
         });
 }
 
-// save dealer info
-exports.save_dealer_info = async (req, res, next) => {
-    const dealerInfo = req.body;
-    req.session.name = `${req.body.first_name} ${req.body.last_name}`;
-    req.session.email = req.body.email;
-    req.session.image = req.body.image;
-    const newDealer = new Dealer(dealerInfo);
-    await newDealer.save()
-        .then((user) => {
-            req.session.user_id = user._id;
-        })
-        .catch((err) => {
-            console.log(err);
-            res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-        });
-    res.redirect('/home');
+// Edit the welcome message here. Both email formats use the same rules.
+function dealerWelcome(dealer) {
+    const first = String(dealer.first_name || '').trim().replace(/\s+/g, ' ') || 'there';
+    const greeting = 'Hi ' + first + '!';
+    const intro = 'Welcome to VinylSteve! We’re glad you’ve joined the Record Riots dealer community. Here’s how to book your first show and manage your tables.';
+    const rules = [
+        ['Book online.', 'Reserve tables at VinylSteve.com. We don’t take reservations by phone, email or text. Check back often for new shows.'],
+        ['Check your reservations.', 'Log in and click the yellow CLICK FOR RSVPS HERE button to see your reservations and waiting lists.'],
+        ['Cancel early.', 'If you can’t make a show, click the X next to your reservation and confirm the cancellation so another dealer can take your place. Repeated late cancellations may mean you’ll need to prepay for future shows.'],
+        ['Payment.', 'For Steve’s shows, pay at the show around 2 PM or pay ahead by credit card on VinylSteve, Venmo (@Stephen-Gritzan) or Zelle (recordriots@gmail.com). John’s shows are cash only, payable at the show.'],
+        ['Special requests.', 'Need wall space, electricity or an extra chair? Tell us in the private Dealer Notes section when booking. We’ll do our best to accommodate you.'],
+        ['Sold out?', 'Join the waiting list. We’ll email you if space opens up. A notification doesn’t reserve a table. Available tables are first come, first served, and there’s no obligation to book.']
+    ];
+    const button = 'BOOK YOUR NEXT RECORD RIOT';
+    const url = 'https://www.vinylsteve.com/home';
+    const closing = 'Questions? Just reply to this email. See you at the shows!';
+    const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return {
+        from: '"Record Riots" <steve@vinylsteve.com>',
+        replyTo: 'recordriots@gmail.com',
+        to: { address: dealer.email },
+        subject: 'Welcome to the Record Riots dealer community!',
+        text: [greeting, intro, ...rules.map(pair => pair.join(' ')), button + '\n' + url,
+            closing, 'Steve & John\nRecord Riots\nhttps://www.recordriots.com/'].join('\n\n'),
+        html:             '<div style="max-width:600px;margin:auto;font:16px/1.5 Arial,sans-serif;color:#202020;background:#fff;padding:20px">' +
+            '<h2 style="margin:0">Welcome to VinylSteve!</h2><p>' + escape(greeting) + '</p><p>' +
+            escape(intro.replace('Welcome to VinylSteve! ', '')) + '</p>' +
+            rules.map(([title, body]) => '<p><strong>' + escape(title) + '</strong> ' + escape(body) + '</p>').join('') +
+            '<p><a style="display:inline-block;background:#ffeb00;color:#000;font-weight:bold;text-decoration:none;padding:12px 16px;border-radius:6px" href="' + url + '">' + button + '</a></p>' +
+            '<p>' + closing + '</p><strong>Steve &amp; John</strong><br><a href="https://www.recordriots.com/">Record Riots</a></div>'
+    };
 }
+
+async function welcomeOnce(dealer) {
+    // Claim the address before SMTP delivery. MongoDB enforces a unique _id
+    // even when two signup requests finish on different servers.
+    try {
+        await Dealer.db.collection('dealer_welcomes').insertOne({
+            _id: dealer.email.trim().toLowerCase(), claimedAt: new Date()
+        });
+    } catch (err) {
+        if (err.code === 11000) return;
+        throw err;
+    }
+    await transporter.sendMail(dealerWelcome(dealer));
+}
+
+exports.save_dealer_info = async (req, res, next) => {
+    const email = req.oidc.user.email;
+    if (typeof email !== 'string' || !email.trim()) return res.sendStatus(400);
+    try {
+        const existing = await Dealer.findOne({ email });
+        const user = existing || await new Dealer({ ...req.body, email }).save();
+        req.session.user_id = user._id;
+        req.session.name = user.name || [user.first_name, user.last_name].join(' ');
+        req.session.email = email;
+        req.session.image = user.image;
+        if (!existing) {
+            // A mail provider outage must not prevent registration or login.
+            welcomeOnce(user).catch(err => console.error('Dealer welcome failed', user._id, err.code || err.name));
+        }
+        return res.redirect('/home');
+    } catch (err) {
+        return next(err);
+    }
+};
 
 // show dealer rsvps - dealer view
 exports.show_dealer_rsvps = async (req, res) => {
