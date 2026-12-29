@@ -62,3 +62,11 @@
 .vs summary{font-weight:bold;cursor:pointer}
 @media(max-width:1120px){.vs .spread{grid-template-columns:1fr}.vs .spread aside{grid-row:1;display:grid;grid-template-columns:1fr 1fr;gap:16px}.vs aside .listbox{margin:0!important;max-height:300px;overflow:auto}.vs .hero{background-size:30% auto}.vs .metrics{grid-template-columns:1fr 1fr}.vs nav{gap:14px;font-size:15px}}
 @media(max-width:760px){.vs .spread aside{display:block}.vs aside .listbox{margin-top:12px!important}.vs .brand{width:100%}.vs nav{gap:12px 15px}.vs .switch{padding:8px}.vs main{padding:20px 0}.vs section,.vs .listbox h2,.vs article,.vs .intro{padding:16px}.vs .hero{background-position:96% 14px;background-size:24% auto}.vs .hero h2{margin-right:24%}.vs .spread,.vs .metrics{gap:12px}.vs .metrics section{font-size:14px;padding:14px}.vs .metrics i{display:none}.vs .big{font-size:24px}.vs .booking,.vs .showrow{grid-template-columns:1fr 1fr;gap:12px;font-size:15px}.vs .labels{display:none}.vs .mobile{display:inline}.vs .filters input{flex-basis:100%}.vs .filters{margin:0 14px 12px}.vs .button{font-size:15px;padding:11px 13px}.vs .actions{gap:9px}.vs .heading{margin-bottom:16px}.vs span{font-size:14px}.vs .hero p{margin:10px 0}.vs .filters button{padding:9px}}
+
+.vs .button.edit-tables{padding:9px 12px}
+.vs #table-editor{width:min(94%,430px);border:0;border-radius:16px;padding:24px;color:var(--ink)}
+.vs #table-editor::backdrop{background:rgba(0,0,0,.48)}
+.vs #table-count{margin:6px 0;font-size:20px}
+.vs #table-notice input{min-width:0;width:18px;height:18px;vertical-align:middle}
+.vs #table-total{font-weight:bold}
+.vs #table-editor button:disabled{opacity:.55}
