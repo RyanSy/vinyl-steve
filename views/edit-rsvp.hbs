@@ -36,6 +36,7 @@
         <br>
         <form id="rsvpForm" action="/update-rsvp" method="post">
             <input type="hidden" name="id" value="{{show.id}}">
+            <input type="hidden" name="rsvp_id" value="{{rsvpId}}">
             <input type="hidden" name="table_rent" value="{{show.table_rent}}">
             <input type="hidden" name="email" value="{{email}}">
             <input type="hidden" name="old_number_of_tables" value="{{dealerShow.number_of_tables}}">
