@@ -9,6 +9,8 @@ const email_controller = require('../controllers/emailController');
 // render admin dashboard
 router.get('/', requiresAuth(), dealer_controller.check_if_dealer_exists, admin_controller.render_admin_dashboard);
 
+router.post('/shows/:id/availability', requiresAuth(), admin_controller.setAvailability);
+
 // render rsvp list
 router.get('/rsvp-list/:id', requiresAuth(), admin_controller.render_rsvp_list);
 
