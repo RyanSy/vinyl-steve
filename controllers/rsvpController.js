@@ -35,6 +35,9 @@ exports.save_rsvp = async (req, res, next) => {
     // otherwise the comparison compares by BSON type and can behave
     // unexpectedly.
     const numberOfTables = Number(req.body.number_of_tables);
+    if (!Number.isSafeInteger(numberOfTables) || numberOfTables < 1) {
+        return res.status(400).send('Please select at least one table.');
+    }
     const dealerNotes = req.body.notes;
     const paid = req.body.paid;
 
@@ -113,7 +116,7 @@ exports.save_rsvp = async (req, res, next) => {
         if (containsDealer) {
             res.redirect('/already-registered');
         } else {
-            res.redirect('/waitinglist');
+            res.redirect('/show/' + showDoc._id);
         }
         return;
     }
@@ -176,45 +179,36 @@ exports.save_rsvp = async (req, res, next) => {
                 res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
             });
     
-    // send confirmation email
-    let paymentMessage;
-    let senderEmail;
-
-    if (postedBySteve) {
-        paymentMessage = 'You can pay for your tables in advance with a CREDIT CARD through the Vinyl Steve payment portal OR pay for tables in CASH on the day of the show when we collect (around 2 PM). Either method is acceptable.';
-        senderEmail = '"Steve Gritzan" <steve@vinylsteve.com>';
-    } else {
-        paymentMessage = 'Table rent (in CASH or VENMO) will be collected around 1:30PM.';
-        senderEmail = '"John Bastone" <john@vinylsteve.com>';
-    }
-
-    const textMessage = `Thanks ${user}! Your RSVP/waiting list request for the The Erie Record Riot! on Saturday, January 31st, 2026 has been received and confirmed. We are looking forward to this event! \r\n If there were tables available when you reserved, you are OFFICIALLY confirmed for the show. ${paymentMessage} You will receive a reminder email several days BEFORE the show. \r\n If there were no tables available and you were put on the waiting list, there is nothing more for you to do. If a table becomes available, we will contact you via email. (You are NOT required to take a "waiting list" table, since often this would be at the last minute.) \r\n If you have a reservation and your circumstances change and you need to CANCEL your reservation, it is YOUR responsibility to go back into www.vinylsteve.com and cancel the reservation in your account---not by calling or texting us. Abuse of NOT cancelling your RSVP could lead to a pre-payment requirement. Please be thoughtful! \r\n We greatly appreciate your support of Record Riots! \r\n Steve & John \r\n PS: When is load-in time? All Record Riots start at 9:30 or 10 AM and load-in GENERALLY starts at 7:30 or 8 AM. Please check info for the Vinyl Steve website for specific details of load-in at each venue---but you'll NEVER be wrong arriving at 8 AM! Also, except for outdoor events, we ALWAYS supply tables and chairs at indoor shows.`;
-
-    const htmlMessage = `<p>Thanks ${user}! Your RSVP/waiting list request for the ${showName} on ${showDate} has been received and confirmed. We are looking forward to this event!</p> 
-
-    <p>If there were tables available when you reserved, you are OFFICIALLY confirmed for the show. ${paymentMessage} You will receive a reminder email several days BEFORE the show.</p>
-
-    <p>If there were no tables available and you were put on the waiting list, there is nothing more for you to do. If a table becomes available, we will contact you via email. (You are NOT required to take a "waiting list" table, since often this would be at the last minute.)</p>
-
-    <p>If you have a reservation and your circumstances change and you need to CANCEL your reservation, it is YOUR responsibility to go back into www.vinylsteve.com and cancel the reservation in your account---not by calling or texting us. Abuse of NOT cancelling your RSVP could lead to a pre-payment requirement. Please be thoughtful!</p>
-
-    <p>We greatly appreciate your support of Record Riots!</p>
-    
-    <p>Steve & John</p>
-
-    <p>PS: When is load-in time? All Record Riots start at 9:30 or 10 AM and load-in GENERALLY starts at 7:30 or 8 AM. Please check info for the Vinyl Steve website for specific details of load-in at each venue---but you'll NEVER be wrong arriving at 8 AM! Also, except for outdoor events, we ALWAYS supply tables and chairs at indoor shows.</p>`;
-
-    async function main() {
-        await transporter.sendMail({
-            from: senderEmail, // sender address
-            to: userEmail, // recipient
-            subject: `RSVP Confirmation: ${showName} - ${showDate}`, // subject line
-            text: textMessage, // plain text body
-            html: htmlMessage // html body
-        });        
-    }
-
-    main().catch(console.error);
+    // Only a successful reservation reaches this point, including a booking for the last table.
+    const senderEmail = postedBySteve ? '"Steve Gritzan" <steve@vinylsteve.com>' : '"John Bastone" <john@vinylsteve.com>';
+    const tables = numberOfTables === 1 ? '1 table' : numberOfTables + ' tables';
+    const event = show.name + ' on ' + show.date;
+    const portal = 'https://www.vinylsteve.com/my-rsvps';
+    const payment = postedBySteve
+        ? 'We’ll collect your table rent in cash around 2 PM during the show unless you’ve already paid through VinylSteve. To pay in advance, open My RSVPs and choose Pay Rent. You can use a credit card, Venmo (when available) or PayPal.'
+        : 'Please bring cash for your table rent. John collects it around 1:30 PM during the show.';
+    const cancel = 'If your plans change, it’s your responsibility to cancel as soon as possible so another dealer can take the space.';
+    const steps = 'Open My RSVPs, find this show, choose Delete and confirm.' +
+        (postedBySteve ? ' If you’ve already paid, email recordriots@gmail.com to cancel.' : '');
+    const lines = [
+        'Your reservation is confirmed!',
+        'Thanks, ' + user + '! You have reserved ' + tables + ' for ' + event + '.',
+        payment, cancel, steps, portal,
+        'Please check the show listing for load-in details. See you at the show!',
+        'Steve & John'
+    ];
+    const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    await transporter.sendMail({
+        from: senderEmail, to: userEmail,
+        subject: 'CONFIRMED — ' + tables + ' reserved for ' + show.name + ' — ' + show.date,
+        text: lines.join('\n\n'),
+        html: lines.map(line => {
+            if (line === portal) return '<p><a href="' + portal + '">Open My RSVPs</a></p>';
+            if (line === lines[0]) return '<h2>' + escape(line) + '</h2>';
+            if (line === cancel || line === lines[1]) return '<p><strong>' + escape(line) + '</strong></p>';
+            return '<p>' + escape(line) + '</p>';
+        }).join('')
+    }).catch(console.error);
 
     // data for confirmation message
     const dataObject = {
