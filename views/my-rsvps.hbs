@@ -113,7 +113,7 @@
                                         <p class="small text-center mt-1">Iris Records JC · @irisrecordsjc · Enter ${{this.rent_due}}</p>
                                         <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_blank" rel="noopener noreferrer">
                                             <input type="hidden" name="cmd" value="_xclick">
-                                            <input type="hidden" name="business" value="clubmekon@gmail.com">
+                                            <input type="hidden" name="business" value="irisorders@yahoo.com">
                                             <input type="hidden" name="currency_code" value="USD">
                                             <input type="hidden" name="item_name" value="Table rent - {{this.name}} - {{this.date}}">
                                             <input type="hidden" name="item_number" value="{{this.rsvp_id}}">
@@ -121,7 +121,7 @@
                                             <input type="hidden" name="no_shipping" value="1">
                                             <button type="submit" class="btn w-100 py-2 fw-bold" style="background:#003087;color:white">Pay with PayPal</button>
                                         </form>
-                                        <p class="small text-center mt-1">clubmekon@gmail.com · ${{this.rent_due}}</p>
+                                        <p class="small text-center mt-1">irisorders@yahoo.com · ${{this.rent_due}}</p>
                                         <form action="/create-checkout-session" method="post">
                                             <input type="hidden" name="name" value="{{this.name}}">
                                             <input type="hidden" name="email" value="{{../email}}">
