@@ -34,14 +34,17 @@ router.get('/edit-profile', requiresAuth(), dealer_controller.render_edit_profil
 // save profile
 router.post('/save-profile', requiresAuth(), dealer_controller.save_profile);
 
+// Express 4 needs rejected page loads forwarded to the error handler.
+const dealerPage = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+
 // render home page with list of record riots
-router.get('/home', requiresAuth(), dealer_controller.check_if_dealer_exists, show_controller.list_shows);
+router.get('/home', requiresAuth(), dealer_controller.check_if_dealer_exists, dealerPage(show_controller.list_shows));
 
 // render specific record riot page
-router.get('/show/:id', requiresAuth(), show_controller.list_show);
+router.get('/show/:id', requiresAuth(), dealer_controller.check_if_dealer_exists, dealerPage(show_controller.list_show));
 
 // render dealer rsvps - user view
-router.get('/my-rsvps', requiresAuth(), payment_controller.paypalOptions, dealer_controller.show_dealer_rsvps);
+router.get('/my-rsvps', requiresAuth(), dealer_controller.check_if_dealer_exists, payment_controller.paypalOptions, dealerPage(dealer_controller.show_dealer_rsvps));
 
 // delete dealer rsvp - by user 
 router.post('/delete-rsvp', requiresAuth(), dealer_controller.delete_rsvp, (req, res) => { res.redirect('/my-rsvps') });
