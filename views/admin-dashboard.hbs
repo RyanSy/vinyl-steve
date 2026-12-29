@@ -53,9 +53,13 @@
 <p>{{tables_rented}} tables reserved</p>
 <a class="button dark wide" href="/admin/rsvp-list/{{id}}">View dealer list →</a>
 <div class="actions"><a href="/admin/print-view/{{id}}">Print list</a><a href="/admin/waitinglist/{{id}}">Waiting list ({{waiting}})</a></div></section>{{/with}}
-<section class="listbox"><h2>Recent activity</h2>
-{{#each activity}}<article><small>{{day}}</small><br><strong>{{label}}</strong><span>{{show}} · {{date}}</span></article>
-{{else}}<article>{{#if activityUnavailable}}Activity temporarily unavailable.{{else}}No activity in the past week.{{/if}}</article>{{/each}}</section>
+<section class="listbox" id="activity"><h2>Recent activity</h2>
+{{#if browsing}}<div class="intro"><a href="/admin#activity">Back to latest</a>
+{{#if newer}} · <a href="/admin?activity={{newer}}#activity">Newer activity ↑</a>{{/if}}</div>{{/if}}
+{{#each activity}}<article><small>{{day}}</small><br><strong>{{label}} · {{dealer}}</strong><span>{{show}} · {{date}}</span></article>
+{{else}}<article>{{#if activityUnavailable}}Activity temporarily unavailable.{{else}}No activity found.{{/if}}</article>{{/each}}
+{{#if older}}<div class="intro"><a class="button wide" href="/admin?activity={{older}}#activity">Older activity ↓</a></div>{{/if}}
+</section>
 </aside>
 </div>
 </main></div>
