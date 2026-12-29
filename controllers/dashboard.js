@@ -54,9 +54,10 @@ exports.activity = async docs => {
     if (!owners.length) return [];
     const recent = async (model,key,label) => {
         const rows=await model.find({posted_by:{$in:owners},[key]:{$gte:new Date(Date.now()-7*86400000)}})
-            .select('show date '+key+(label?'':' action')).sort({[key]:-1}).limit(5).maxTimeMS(1500).lean();
+            .select('show date '+key+(label==='Reservation'?' name':label?'':' action')).sort({[key]:-1}).limit(5).maxTimeMS(1500).lean();
         return rows.map(r=>({show:r.show,date:r.date,when:r[key],
-            label:label || (r.action==='joined'?'Joined waiting list':'Left waiting list')}));
+            label:label==='Reservation' && r.name?.trim() ? 'Reservation · '+r.name.trim() :
+                label || (r.action==='joined'?'Joined waiting list':'Left waiting list')}));
     };
     const groups=await Promise.all([recent(require('../models/rsvp'),'createdAt','Reservation'),
         recent(require('../models/cancellation'),'canceledOn','Cancellation'),
