@@ -184,7 +184,8 @@ exports.show_dealer_rsvps = async (req, res) => {
                     const booking = showData.dealer_rsvp_list.find(row => row.email === email);
                     if (booking) {
                         shows.push({ ...dealerShow.toObject(), rsvp_id: String(booking._id),
-                            number_of_tables: booking.number_of_tables, paid: booking.paid || dealerShow.paid });
+                            number_of_tables: booking.number_of_tables, rent_due: booking.rent_due ?? dealerShow.rent_due,
+                            paid: booking.paid || dealerShow.paid });
                     }
                 } 
                 // Past shows are now ignored and not added to the 'shows' array.
@@ -306,25 +307,30 @@ exports.cancelBooking = async (req, res, next, admin = false) => {
                 }).catch(console.error);
         }
 
-        // Notify the whole list as it stood when the booking was released.
-        if (count > 0 && released.number_of_tables_for_rent > 0 && released.waiting_list.length) {
-            const senderEmail = getSenderEmail(postedBy);
-            const url = 'https://www.vinylsteve.com/show/' + showId;
-            const opening = 'A table opened up for ' + showName + ' on ' + date + '.';
-            const terms = 'Everyone on this show’s waiting list gets this email. Tables are first come, first served. This alert does not reserve a table for you.';
-            const action = 'If you still want a table, sign in and complete your RSVP right away. The show may sell out again before you get there.';
-            const recipients = new Set(released.waiting_list.map(entry => entry.email).filter(Boolean));
-            await Promise.all([...recipients].map(to => transporter.sendMail({
-                from: senderEmail, to,
-                subject: 'Table opening — ' + showName + ' — ' + date,
-                text: [opening, terms, action, url].join('\n\n'),
-                html: '<p>' + escapeNotice(opening) + '</p><p><strong>' + terms + '</strong></p><p>' + action + '</p><p><a href="' + url + '">Check availability and RSVP</a></p>'
-            }).catch(console.error)));
-        }
+        await exports.notifyOpening(released, count);
 
         return done();
     } catch (err) {
         return next(err);
+    }
+};
+
+exports.notifyOpening = async (released, count) => {
+    const { name: showName, date, posted_by: postedBy, _id: showId } = released;
+    // Notify the whole list as it stood when the booking was released.
+    if (count > 0 && released.number_of_tables_for_rent > 0 && released.waiting_list.length) {
+        const senderEmail = getSenderEmail(postedBy);
+        const url = 'https://www.vinylsteve.com/show/' + showId;
+        const opening = 'A table opened up for ' + showName + ' on ' + date + '.';
+        const terms = 'Everyone on this show’s waiting list gets this email. Tables are first come, first served. This alert does not reserve a table for you.';
+        const action = 'If you still want a table, sign in and complete your RSVP right away. The show may sell out again before you get there.';
+        const recipients = new Set(released.waiting_list.map(entry => entry.email).filter(Boolean));
+        await Promise.all([...recipients].map(to => transporter.sendMail({
+            from: senderEmail, to,
+            subject: 'Table opening — ' + showName + ' — ' + date,
+            text: [opening, terms, action, url].join('\n\n'),
+            html: '<p>' + escapeNotice(opening) + '</p><p><strong>' + terms + '</strong></p><p>' + action + '</p><p><a href="' + url + '">Check availability and RSVP</a></p>'
+        }).catch(console.error)));
     }
 };
 
