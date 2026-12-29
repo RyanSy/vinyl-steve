@@ -29,10 +29,11 @@ exports.render_admin_dashboard = async (req, res, next) => {
         isAdmin = true;
     }
 
-    let shows;
+    let shows, activityOwners;
 
     // find future shows from db depending on user
     if (email == 'clubmekon@gmail.com' || email == 'recordriots@gmail.com' || email == 'ryanb.sy@gmail.com') {
+        activityOwners = ['mayfieldmouse', 'ryan sy'];
         shows = await Show.find({
             $and: [
                 { date: { $gte: todaysDate } },
@@ -42,6 +43,7 @@ exports.render_admin_dashboard = async (req, res, next) => {
     }
 
     if (email == 'exilecds@optonline.net' || email == 'johnbastone@optonline.net' || email == 'recordshowmania@gmail.com') {
+        activityOwners = ['john bastone'];
         shows = await Show.find({
             $and: [
                 { date: { $gte: todaysDate } },
@@ -93,7 +95,7 @@ exports.render_admin_dashboard = async (req, res, next) => {
     const dashboard = require('./dashboard');
     if (dashboard.classic(req,res,'admin')) return res.render('admin',dataObject);
     const overview = dashboard.admin(dataObject,shows);
-    try { overview.activity = await dashboard.activity(shows); }
+    try { Object.assign(overview, await dashboard.activity(activityOwners, req.query.activity)); }
     catch { overview.activityUnavailable = true; }
     return res.render('admin-dashboard',overview);
     } catch (err) { return next(err); }
@@ -398,4 +400,3 @@ exports.edit_archive_notes = async (req, res, next) => {
 
     next();
 };
-

@@ -48,20 +48,45 @@ exports.admin = (data,docs) => {
         paidTotal:money(paid),balance:money(due),gross:money(paid+due)};
 };
 
-// Read the same organizer's existing booking logs only. No payment events are inferred.
-exports.activity = async docs => {
-    const owners=[...new Set(docs.map(d=>d.posted_by).filter(Boolean))];
-    if (!owners.length) return [];
-    const recent = async (model,key,label) => {
-        const rows=await model.find({posted_by:{$in:owners},[key]:{$gte:new Date(Date.now()-7*86400000)}})
-            .select('show date '+key+(label==='Reservation'?' name':label?'':' action')).sort({[key]:-1}).limit(5).maxTimeMS(1500).lean();
-        return rows.map(r=>({show:r.show,date:r.date,when:r[key],
-            label:label==='Reservation' && r.name?.trim() ? 'Reservation · '+r.name.trim() :
-                label || (r.action==='joined'?'Joined waiting list':'Left waiting list')}));
+// Page across the three organizer-scoped logs with a stable timestamp/id cursor.
+exports.activity = async (owners, cursor) => {
+    const pageSize = 25;
+    const match = typeof cursor === 'string' && /^(older|newer)-(\d{1,13})-([0-9a-f]{24})$/.exec(cursor);
+    const newer = match && match[1] === 'newer';
+    const direction = newer ? 1 : -1;
+    const op = newer ? '$gt' : '$lt';
+    const read = async (model, key, label) => {
+        const filter = { posted_by: { $in: owners }, [key]: { $type: 'date' } };
+        if (match) {
+            const when = new Date(Number(match[2]));
+            filter.$or = [{ [key]: { [op]: when } }, { [key]: when, _id: { [op]: match[3] } }];
+        }
+        const rows = await model.find(filter).select('name show date ' + key + (label ? '' : ' action'))
+            .sort({ [key]: direction, _id: direction }).limit(pageSize + 1).maxTimeMS(2500).lean();
+        return rows.map(row => ({
+            show: row.show, date: row.date, when: row[key], id: String(row._id),
+            dealer: row.name?.trim() || 'Name not recorded',
+            label: label || (row.action === 'joined' ? 'Joined waiting list' : 'Left waiting list')
+        }));
     };
-    const groups=await Promise.all([recent(require('../models/rsvp'),'createdAt','Reservation'),
-        recent(require('../models/cancellation'),'canceledOn','Cancellation'),
-        recent(require('../models/waitlistEvent'),'eventAt')]);
-    return groups.flat().sort((a,b)=>b.when-a.when).slice(0,5)
-        .map(r=>({...r,day:moment(r.when).format('MMM D')}));
+    const groups = await Promise.all([
+        read(require('../models/rsvp'), 'createdAt', 'Reservation'),
+        read(require('../models/cancellation'), 'canceledOn', 'Cancellation'),
+        read(require('../models/waitlistEvent'), 'eventAt')
+    ]);
+    const rows = groups.flat().sort((a,b) => direction * (a.when - b.when || a.id.localeCompare(b.id)));
+    const activity = rows.slice(0, pageSize);
+    if (newer) activity.reverse();
+    const format = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York', month:'short', day:'numeric', year:'numeric',
+        hour:'numeric', minute:'2-digit', timeZoneName:'short'
+    });
+    for (const row of activity) row.day = format.format(row.when);
+    const token = row => row.when.getTime() + '-' + row.id;
+    const more = rows.length > pageSize;
+    return {
+        activity, browsing: !!match,
+        older: activity.length && (newer || more) ? 'older-' + token(activity[activity.length-1]) : null,
+        newer: activity.length && (newer ? more : match) ? 'newer-' + token(activity[0]) : null
+    };
 };
