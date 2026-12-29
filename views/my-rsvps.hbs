@@ -108,6 +108,7 @@
                 {{!-- if paid do not allow dealer to edit or delete --}}
                 {{else}}
                     <form action="/edit-rsvp" method="post">
+                            <input type="hidden" name="rsvp_id" value="{{this.rsvp_id}}">
                         <input type="hidden" name="email" value="{{../email}}">
                         <input type="hidden" name="id" value="{{this.id}}">
                         <span data-bs-toggle="tooltip" data-bs-title="Edit RSVP">
@@ -139,6 +140,7 @@
                     <div class="modal-footer">
                         <button type="button" class="btn btn-secondary text-white" data-bs-dismiss="modal">Close</button>
                         <form action="/delete-rsvp" method="post">
+                            <input type="hidden" name="rsvp_id" value="{{this.rsvp_id}}">
                             <input type="hidden" name="show_id" value="{{this.id}}">
                             <input type="hidden" name="show_name" value="{{this.name}}">
                             <input type="hidden" name="date" value="{{this.date}}">
@@ -198,6 +200,7 @@
                         <div class="modal-footer">
                             <button type="button" class="btn btn-secondary text-white" data-bs-dismiss="modal">Close</button>
                             <form action="/leave-waiting-list" method="post">
+                            <input type="hidden" name="wait_id" value="{{this.wait_id}}">
                                 <input type="hidden" name="show_id" value="{{this.id}}">
                                 <button type="submit" class="btn btn-danger">Leave Waiting List</button>
                             </form>
