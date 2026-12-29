@@ -74,7 +74,7 @@ function dealerWelcome(dealer) {
         ['Book online.', 'Reserve tables at VinylSteve.com. We don’t take reservations by phone, email or text. Check back often for new shows.'],
         ['Check your reservations.', 'Log in and click the yellow CLICK FOR RSVPS HERE button to see your reservations and waiting lists.'],
         ['Cancel early.', 'If you can’t make a show, click the X next to your reservation and confirm the cancellation so another dealer can take your place. Repeated late cancellations may mean you’ll need to prepay for future shows.'],
-        ['Payment.', 'For Steve’s shows, pay at the show around 2 PM or pay ahead by credit card on VinylSteve, Venmo (@Stephen-Gritzan) or Zelle (recordriots@gmail.com). John’s shows are cash only, payable at the show.'],
+        ['Payment.', 'For Steve’s shows, pay at the show around 2 PM or choose Pay Rent in My RSVPs to pay by card through Stripe (3.5% fee), Venmo (@irisrecordsjc) or PayPal. Venmo and PayPal have no added fee. Zelle is also available at recordriots@gmail.com. John’s shows are cash only, payable at the show.'],
         ['Special requests.', 'Need wall space, electricity or an extra chair? Tell us in the private Dealer Notes section when booking. We’ll do our best to accommodate you.'],
         ['Sold out?', 'Join the waiting list. We’ll email you if space opens up. A notification doesn’t reserve a table. Available tables are first come, first served, and there’s no obligation to book.']
     ];
