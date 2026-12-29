@@ -293,49 +293,33 @@ exports.cancelBooking = async (req, res, next, admin = false) => {
         }
         if (admin) req.flash('dealerDeleted', 'Dealer has been deleted.');
 
-        if (admin) return done();
-        await new Cancellation({ name, show: showName, date, posted_by: postedBy, canceledOn: new Date() }).save();
-        await transporter.sendMail({
-                from: '"Vinyl Steve" <info@vinylsteve.com>', // sender address
-                to: 'ryanbsy@gmail.com',
-                subject: 'Vinyl Steve Cancellation', // subject line
-                text: `${name} has canceled their RSVP for "${showName}" on ${date}.`, // plain text body
-                /**
-                 * html:// html body
-                 *  */
-            }).catch(console.error);
+        if (!admin) {
+            await new Cancellation({ name, show: showName, date, posted_by: postedBy, canceledOn: new Date() }).save();
+            await transporter.sendMail({
+                    from: '"Vinyl Steve" <info@vinylsteve.com>', // sender address
+                    to: 'ryanbsy@gmail.com',
+                    subject: 'Vinyl Steve Cancellation', // subject line
+                    text: `${name} has canceled their RSVP for "${showName}" on ${date}.`, // plain text body
+                    /**
+                     * html:// html body
+                     *  */
+                }).catch(console.error);
+        }
 
-        // A retry, a zero-table booking or a still-full show must not produce alerts.
+        // Notify the whole list as it stood when the booking was released.
         if (count > 0 && released.number_of_tables_for_rent > 0 && released.waiting_list.length) {
             const senderEmail = getSenderEmail(postedBy);
-
-            const textMessage = `Good news! A table has opened up for ${showName} on ${date}, since another dealer canceled their reservation. If you'd still like a table, please go to vinylsteve.com and RSVP as soon as possible \u2014 tables are given out on a first-come, first-served basis, so this isn't a guaranteed spot. If you're no longer interested, there's nothing you need to do.`;
-
-            const htmlMessage = `<p>Good news! A table has opened up for <strong>${showName}</strong> on ${date}, since another dealer canceled their reservation.</p>
-            <p>If you'd still like a table, please go to <a href="https://vinylsteve.com">vinylsteve.com</a> and RSVP as soon as possible &mdash; tables are given out on a first-come, first-served basis, so this isn't a guaranteed spot.</p>
-            <p>If you're no longer interested, there's nothing you need to do.</p>`;
-
-            // Send individually (not bcc) so a bad address for one dealer
-            // doesn't block delivery to the others.
-            const notified = new Set();
-            for (const entry of released.waiting_list) {
-                if (!entry.email || notified.has(entry.email)) continue;
-                // A table may have been claimed or the recipient may have left during delivery.
-                const available = await Show.exists({ _id: showId,
-                    number_of_tables_for_rent: { $gt: 0 },
-                    'waiting_list.email': entry.email,
-                    'dealer_rsvp_list.email': { $ne: entry.email }
-                });
-                if (!available) continue;
-                notified.add(entry.email);
-                await transporter.sendMail({
-                    from: senderEmail,
-                    to: entry.email,
-                    subject: `Table Available: ${showName} - ${date}`,
-                    text: textMessage,
-                    html: htmlMessage
-                }).catch(console.error);
-            }
+            const url = 'https://www.vinylsteve.com/show/' + showId;
+            const opening = 'A table opened up for ' + showName + ' on ' + date + '.';
+            const terms = 'Everyone on this show’s waiting list gets this email. Tables are first come, first served. This alert does not reserve a table for you.';
+            const action = 'If you still want a table, sign in and complete your RSVP right away. The show may sell out again before you get there.';
+            const recipients = new Set(released.waiting_list.map(entry => entry.email).filter(Boolean));
+            await Promise.all([...recipients].map(to => transporter.sendMail({
+                from: senderEmail, to,
+                subject: 'Table opening — ' + showName + ' — ' + date,
+                text: [opening, terms, action, url].join('\n\n'),
+                html: '<p>' + escapeNotice(opening) + '</p><p><strong>' + terms + '</strong></p><p>' + action + '</p><p><a href="' + url + '">Check availability and RSVP</a></p>'
+            }).catch(console.error)));
         }
 
         return done();
@@ -345,6 +329,10 @@ exports.cancelBooking = async (req, res, next, admin = false) => {
 };
 
 exports.delete_rsvp = (req, res, next) => exports.cancelBooking(req, res, next);
+
+function escapeNotice(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
 // save dealer to waitinglist
 exports.save_dealer_to_waitinglist = async (req, res) => {
@@ -399,22 +387,17 @@ exports.save_dealer_to_waitinglist = async (req, res) => {
         console.log(err);
     });
 
-    // send waiting list confirmation email
-    const senderEmail = getSenderEmail(show.posted_by);
-
-    const textMessage = `Thanks ${name}! You've been added to the waiting list for ${show.name} on ${show.date}. If a table becomes available, we'll email you to let you know \u2014 tables are given out on a first-come, first-served basis, so getting the email isn't a guarantee of a table. You are NOT required to take a "waiting list" table if offered, since often this would be at the last minute. \r\n We appreciate your interest in this event!`;
-
-    const htmlMessage = `<p>Thanks ${name}! You've been added to the waiting list for <strong>${show.name}</strong> on ${show.date}.</p>
-    <p>If a table becomes available, we'll email you to let you know &mdash; tables are given out on a first-come, first-served basis, so getting the email isn't a guarantee of a table.</p>
-    <p>You are NOT required to take a "waiting list" table if offered, since often this would be at the last minute.</p>
-    <p>We appreciate your interest in this event!</p>`;
-
+    const title = 'You’re on the waiting list. No table is reserved for you.';
+    const greeting = 'Thanks, ' + name + '! You’re on the waiting list for ' + show.name + ' on ' + show.date + '.';
+    const notice = 'If a table opens up, we’ll email you. Everyone on this show’s waiting list gets the same email.';
+    const rule = 'Tables are first come, first served.';
+    const action = 'If you want the table, sign in to VinylSteve and complete your RSVP as soon as you get the alert. You have a reservation only when VinylSteve confirms it. If you can’t make it, you can ignore the alert.';
     await transporter.sendMail({
-        from: senderEmail,
-        to: email,
-        subject: `Waiting List Confirmation: ${show.name} - ${show.date}`,
-        text: textMessage,
-        html: htmlMessage
+        from: getSenderEmail(show.posted_by), to: email,
+        subject: 'WAITING LIST ONLY — ' + show.name + ' — ' + show.date,
+        text: [title, greeting, notice, rule, action, 'Steve & John'].join('\n\n'),
+        html: '<h2>' + title + '</h2><p>' + escapeNotice(greeting) + '</p><p>' + notice +
+            '</p><p><strong>' + rule + '</strong></p><p>' + action + '</p><p>Steve &amp; John</p>'
     }).catch(console.error);
 
     res.render('waitinglist-confirmation');
