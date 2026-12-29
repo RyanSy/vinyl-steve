@@ -1,17 +1,83 @@
 <link rel="stylesheet" href="/dashboards.css">
-<div class="vs">
+<style>
+.vs.admin-dashboard main{padding-top:14px}
+.vs.admin-dashboard .filters{margin-top:14px}
+.vs.admin-dashboard #venues:not(:target){display:none}
+.vs.admin-dashboard main:has(#venues:target) .spread{display:none}
+.vs.admin-dashboard #venues article{display:grid;grid-template-columns:minmax(190px,1fr) minmax(0,1.6fr);gap:8px 24px}
+@media(max-width:760px){.vs.admin-dashboard #venues article{grid-template-columns:1fr}.vs.admin-dashboard .spread aside{grid-row:auto}}
+</style>
+<div class="vs admin-dashboard">
 <nav><a class="brand" href="/admin">VinylSteve <small>Admin</small></a>
-<a href="/admin/dealers-list">Dealers</a><a href="#payments">Payments</a><a href="#past">Past shows</a>
+<a href="/admin">Shows</a><a href="/admin#venues">Venues</a><a href="/admin/dealers-list">Dealers</a><a href="/admin#payments">Payments</a><a href="/admin#past">Past shows</a>
 <a href="/my-rsvps">Dealer view</a><a href="/edit-profile">Edit profile</a><a href="/logout">Log out</a>
 <a class="switch" href="/admin?view=classic">Switch to Classic View</a></nav>
 <main>
 {{#if messageSent}}<div role="status" class="alert alert-success">{{messageSent}}</div>{{/if}}
-<div class="heading"><div><h1>Show overview</h1><span>{{name}} · Upcoming shows ({{shows.length}})</span></div>
-<a class="button dark" href="/admin/dealers-list"><i class="bi bi-search"></i> Find a dealer</a></div>
+<section id="venues" class="listbox" aria-labelledby="venues-heading">
+<h2 id="venues-heading">Venues A–Z</h2>
+<div class="intro"><a href="https://www.recordriots.com/locations/" target="_blank" rel="noopener">Record Riots location directory</a> · Addresses checked December 29, 2026. Includes previous venues and locations awaiting new dates.</div>
+<article><div><a href="https://www.recordriots.com/enfield/" target="_blank" rel="noopener">American Legion</a></div><div>566 Enfield Street, Enfield, CT 06082</div></article>
+<article><div><a href="https://www.recordriots.com/toms-river-nj/" target="_blank" rel="noopener">American Legion Post 129</a></div><div>2025 Church Road, Toms River, NJ 08753</div></article>
+<article><div><a href="https://www.recordriots.com/fredericksburg-va/" target="_blank" rel="noopener">American Legion Post 320</a></div><div>8456 Brock Road, Spotsylvania Courthouse, VA 22553</div></article>
+<article><div><a href="https://www.recordriots.com/northern-virginia/" target="_blank" rel="noopener">Arlington-Fairfax Elks Lodge</a></div><div>8421 Arlington Blvd, Fairfax, VA 22031</div></article>
+<article><div><a href="https://www.recordriots.com/worcester-ma/" target="_blank" rel="noopener">Auburn Elks</a></div><div>754 Southbridge Street, Auburn, MA 01501</div></article>
+<article><div><a href="https://www.recordriots.com/batavia-ny/" target="_blank" rel="noopener">Batavia Downs Casino</a></div><div>8315 Park Road, Batavia, NY 14020-1272</div></article>
+<article><div><a href="https://www.recordriots.com/bel-air-md/" target="_blank" rel="noopener">Bel Air Armory</a></div><div>37 North Main Street, Bel Air, MD 21014</div></article>
+<article><div><a href="https://www.recordriots.com/burlington-nj/" target="_blank" rel="noopener">Burlington Lodge #32 F&amp;AM</a></div><div>2308 Mount Holly Road, Burlington, NJ 08016</div></article>
+<article><div><a href="https://www.recordriots.com/elmsford-ny/" target="_blank" rel="noopener">Captain Lawrence Brewing Company</a></div><div>444 Saw Mill River Road, Elmsford, NY 10523</div></article>
+<article><div><a href="https://www.recordriots.com/palmer-township-pa/" target="_blank" rel="noopener">Charles Chrin Community Center</a></div><div>4100 Green Pond Road, Palmer Township, PA 18045</div></article>
+<article><div><a href="https://www.recordriots.com/new-york-ny/" target="_blank" rel="noopener">Church of the Village</a></div><div>201 West 13th Street, New York, NY 10011</div></article>
+<article><div><a href="https://www.recordriots.com/albany-ny-vinyl-slam-swap/" target="_blank" rel="noopener">Common Roots Albany Outpost</a></div><div>19 Quackenbush Square, Albany, NY 12206</div></article>
+<article><div><a href="https://www.recordriots.com/utica-ny/" target="_blank" rel="noopener">Deerfield Volunteer Fire Company</a></div><div>5476 Trenton Road, North Utica, NY 13502</div></article>
+<article><div><a href="https://www.recordriots.com/windsor-ct/" target="_blank" rel="noopener">Dudleytown Brewing Company</a></div><div>1001 Day Hill Road, Windsor, CT 06095</div></article>
+<article><div><a href="https://www.recordriots.com/yorktown-heights-ny-east-coast-sports-fitness/" target="_blank" rel="noopener">East Coast Sports &amp; Fitness</a></div><div>201 Veterans Highway, Yorktown Heights, NY 10598</div></article>
+<article><div><a href="https://www.recordriots.com/newtown-ct/" target="_blank" rel="noopener">Edmond Town Hall</a></div><div>45 Main Street, Newtown, CT 06470</div></article>
+<article><div><a href="https://www.recordriots.com/exton-pa/" target="_blank" rel="noopener">Exton Hotel &amp; Conference Center</a></div><div>815 N Pottstown Pike, Building A, Exton, PA 19341</div></article>
+<article><div><a href="https://www.recordriots.com/wpkns-music-mash/" target="_blank" rel="noopener">Foolproof Brewing Company</a></div><div>800 Union Avenue, Bridgeport, CT 06607</div></article>
+<article><div><a href="https://www.recordriots.com/toledo-oh/" target="_blank" rel="noopener">Franklin Park Mall</a></div><div>5001 Monroe Street, Toledo, OH 43623</div></article>
+<article><div><a href="https://www.recordriots.com/frederick-md/" target="_blank" rel="noopener">Frederick Fairgrounds</a></div><div>797 East Patrick Street, Frederick, MD 21701</div></article>
+<article><div><a href="https://www.recordriots.com/gaithersburg-md/" target="_blank" rel="noopener">Gaithersburg DoubleTree Hotel</a></div><div>620 Perry Parkway, Gaithersburg, MD 20877</div></article>
+<article><div><a href="https://www.recordriots.com/cleveland-west-oh/" target="_blank" rel="noopener">Great Northern Mall</a></div><div>4954 Great Northern Boulevard, North Olmsted, OH 44070</div></article>
+<article><div><a href="https://www.recordriots.com/jersey-city-nj/" target="_blank" rel="noopener">Grove Street PATH Plaza</a></div><div>100 Christopher Columbus Blvd, Jersey City, NJ 07302</div></article>
+<article><div><a href="https://www.recordriots.com/hastings-record-riot/" target="_blank" rel="noopener">Hastings-on-Hudson Metro-North commuter parking lot</a><span>Next date TBA</span></div><div>131 Southside Avenue, Hastings-on-Hudson, NY 10706</div></article>
+<article><div><a href="https://www.recordriots.com/hillsborough-nj/" target="_blank" rel="noopener">Hillsborough Municipal Building</a></div><div>379 South Branch Road, Hillsborough, NJ 08844</div></article>
+<article><div><a href="https://www.recordriots.com/cherry-hill-nj/" target="_blank" rel="noopener">Holiday Inn</a></div><div>2175 Marlton Pike West, Cherry Hill, NJ 08002</div></article>
+<article><div><a href="https://www.recordriots.com/youngstown-oh-2/" target="_blank" rel="noopener">Holiday Inn Boardman</a><span>Postponed; next date TBA</span></div><div>7410 South Avenue, Boardman, OH 44512</div></article>
+<article><div><a href="https://www.recordriots.com/harrisonburg-va/" target="_blank" rel="noopener">Horizons Edge Sports Campus</a></div><div>325 Cornerstone Lane, Harrisonburg, VA 22802</div></article>
+<article><div><a href="https://www.recordriots.com/howard-county-record-riot-md/" target="_blank" rel="noopener">Howard County Fairgrounds – Dining Hall</a></div><div>2210 Fairgrounds Road, West Friendship, MD 21794</div></article>
+<article><div><a href="https://www.recordriots.com/harrisburg-hershey-pa/" target="_blank" rel="noopener">IW Abel Banquet Hall</a><span>Previous venue; replacement sought</span></div><div>200 Gibson Street, Steelton, PA 17113</div></article>
+<article><div><a href="https://www.recordriots.com/buffalo/" target="_blank" rel="noopener">Knights of Columbus – Justin Hall</a></div><div>2735 Union Road, Cheektowaga, NY 14227</div></article>
+<article><div><a href="https://www.recordriots.com/montclair-nj/" target="_blank" rel="noopener">Lackawanna Station</a></div><div>1 Lackawanna Plaza, Montclair, NJ 07042</div></article>
+<article><div><a href="https://www.recordriots.com/leesport-pa/" target="_blank" rel="noopener">Leesport Farmers Market</a></div><div>312 Gernants Church Road, Leesport, PA 19533</div></article>
+<article><div><a href="https://www.recordriots.com/mahwah-nj/" target="_blank" rel="noopener">Mahwah Municipal Building</a></div><div>475 Corporate Drive, Mahwah, NJ 07430</div></article>
+<article><div><a href="https://www.recordriots.com/red-bank-nj/" target="_blank" rel="noopener">Mechanic Street (outdoors)</a></div><div>7 Mechanic Street, Red Bank, NJ 07701</div></article>
+<article><div><a href="https://www.recordriots.com/new-providence-nj/" target="_blank" rel="noopener">New Providence Library</a></div><div>377 Elkwood Avenue, New Providence, NJ 07974</div></article>
+<article><div><a href="https://www.recordriots.com/locations/raleigh-nc/" target="_blank" rel="noopener">North Carolina State Fairgrounds – Dorton Arena</a></div><div>4285 Trinity Road, Raleigh, NC 27607</div></article>
+<article><div><a href="https://www.recordriots.com/locations/raleigh-nc/" target="_blank" rel="noopener">North Carolina State Fairgrounds – Expo Building</a></div><div>4285 Trinity Road, Raleigh, NC 27607</div></article>
+<article><div><a href="https://www.recordriots.com/locations/raleigh-nc/" target="_blank" rel="noopener">North Carolina State Fairgrounds – Holshouser Building</a></div><div>4285 Trinity Road, Raleigh, NC 27607</div></article>
+<article><div><a href="https://www.recordriots.com/waldorf-md/" target="_blank" rel="noopener">Old Waldorf School</a></div><div>3074 Crain Highway, Waldorf, MD 20601</div></article>
+<article><div><a href="https://www.recordriots.com/parsippany-record-riot/" target="_blank" rel="noopener">Parsippany venue (name not listed)</a><span>Next date TBA</span></div><div>33 Baldwin Road, Parsippany-Troy Hills, NJ 07054</div></article>
+<article><div><a href="https://www.recordriots.com/erie-pa/" target="_blank" rel="noopener">Perry Hi-Way Hose Company</a></div><div>8281 Oliver Road, Erie, PA 16509</div></article>
+<article><div><a href="https://www.recordriots.com/jersey-city-nj-pet-shop-bar/" target="_blank" rel="noopener">Pet Shop Bar</a></div><div>193 Newark Avenue, Jersey City, NJ 07302</div></article>
+<article><div><a href="https://www.recordriots.com/plainville-ct/" target="_blank" rel="noopener">Plainville VFW</a></div><div>7 Northwest Drive, Plainville, CT 06062</div></article>
+<article><div><a href="https://www.recordriots.com/albany-ny/" target="_blank" rel="noopener">Polish Community Center</a></div><div>225 Washington Avenue Ext, Albany, NY 12205</div></article>
+<article><div><a href="https://www.recordriots.com/towson-md/" target="_blank" rel="noopener">Recher</a><span>Next date TBA</span></div><div>512 York Road, Towson, MD 21204</div></article>
+<article><div><a href="https://www.recordriots.com/reading-pa/" target="_blank" rel="noopener">Reverb</a></div><div>1402 N. 9th Street, Reading, PA 19604</div></article>
+<article><div><a href="https://www.recordriots.com/rochester-ny/" target="_blank" rel="noopener">RIT Inn &amp; Conference Center</a></div><div>5257 West Henrietta Road, Henrietta, NY 14467</div></article>
+<article><div><a href="https://www.recordriots.com/saratoga-springs-ny/" target="_blank" rel="noopener">Saratoga Springs City Center</a></div><div>522 Broadway, Saratoga Springs, NY 12866</div></article>
+<article><div><a href="https://www.recordriots.com/glens-falls-ny/" target="_blank" rel="noopener">Shirt Factory</a></div><div>71 Lawrence Street, Glens Falls, NY 12801</div></article>
+<article><div><a href="https://www.recordriots.com/philadelphia-pa/" target="_blank" rel="noopener">South Street (outside Repo Records)</a></div><div>506 South Street, Philadelphia, PA 19147</div></article>
+<article><div><a href="https://www.recordriots.com/warwick-ny/" target="_blank" rel="noopener">St. Stephen’s Parish Community Center</a><span>Previous show cancelled; future date TBA</span></div><div>228 West Street, Warwick, NY 10990</div></article>
+<article><div><a href="https://www.recordriots.com/woodstock-ny-2/" target="_blank" rel="noopener">Station Bar &amp; Curio</a></div><div>101 Tinker Street, Woodstock, NY 12498</div></article>
+<article><div><a href="https://www.recordriots.com/richmond-va/" target="_blank" rel="noopener">Stony Point Fashion Park</a></div><div>9200 Stony Point Parkway, Richmond, VA 23235</div></article>
+<article><div><a href="https://www.recordriots.com/white-marsh-md/" target="_blank" rel="noopener">White Marsh Mall</a></div><div>8200 Perry Hall Blvd, Baltimore, MD 21236</div></article>
+<article><div><a href="https://www.recordriots.com/locations/winston-salem-nc/" target="_blank" rel="noopener">Winston-Salem Fairgrounds – Education Building</a></div><div>414 Deacon Blvd, Winston-Salem, NC 27105</div></article>
+<article><div><a href="https://www.recordriots.com/cleveland/" target="_blank" rel="noopener">Woodside Event Center Gymnasium</a></div><div>5025 Mill Road, Broadview Heights, OH 44147</div></article>
+</section>
 <div class="spread">
 <div>
 <section class="listbox">
-<h2>Upcoming shows</h2>
 <div class="actions filters" hidden>
 <input type="search" id="findShow" placeholder="Search shows" aria-label="Search upcoming shows">
 <button data-kind="all" aria-pressed="true">All</button>
@@ -23,7 +89,7 @@
 {{#each shows}}
 <article class="showrow" data-show="{{#if left}}available{{else}}sold{{/if}}{{#if waiting}} waiting{{/if}}">
 <div>{{month}} {{day}}<span>{{year}}</span></div>
-<div><a href="/admin/rsvp-list/{{id}}">{{city}}, {{state}}</a><span>{{name}} · {{venue}}</span></div>
+<div><a href="/admin/rsvp-list/{{id}}">{{city}}, {{state}}</a><span>{{venue}}</span><span>{{#if isInternational}}{{international_address}}{{else}}{{address}}{{#if address2}}, {{address2}}{{/if}}, {{city}}, {{state}} {{zip}}{{/if}}</span></div>
 <div><b class="mobile">Reserved </b>{{tables_rented}} / {{capacity}}<progress max="100" value="{{percent}}" aria-label="Tables reserved"></progress></div>
 <b class="tag {{#if left}}green{{else}}red{{/if}}">{{#if left}}{{left}} left{{else}}Sold out{{/if}}</b>
 <a href="/admin/waitinglist/{{id}}" aria-label="Waiting list for {{city}} {{month}} {{day}}"><b class="mobile">Waiting </b>{{waiting}}</a>
