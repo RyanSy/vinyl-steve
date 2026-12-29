@@ -251,6 +251,7 @@ exports.show_edit_rsvp_page = async (req, res) => {
     }
 
     res.render('edit-rsvp', {
+        rsvpId: req.body.rsvp_id,
         name: req.session.name,
         image: req.session.image,
         email: email,
@@ -262,56 +263,55 @@ exports.show_edit_rsvp_page = async (req, res) => {
 }
 
 exports.update_rsvp = async (req, res, next) => {
-    const id = req.body.id;
-    const tableRent = Number(req.body.table_rent);
-    const email = req.body.email;
-    const oldNumberOfTables = Number(req.body.old_number_of_tables);
-    const numberOfTables = Number(req.body.number_of_tables);
-    const change = oldNumberOfTables - numberOfTables;
-    const notes = req.body.notes;
-    const rentDue = tableRent * numberOfTables;
-    
-    await Show.findOneAndUpdate(
-        { _id: id } ,
-        { 
-            $set: {
-                'dealer_rsvp_list.$[el].number_of_tables': numberOfTables,
-                'dealer_rsvp_list.$[el].notes': notes,
-                'dealer_rsvp_list.$[el].rent_due': rentDue
-            },
-            $inc: {
-                'number_of_tables_for_rent': change
-            }
-        },
-        { arrayFilters: [ { 'el.email': email }] }
-    )
-    .catch((err) => {
-        console.log(err);
-        res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-    });
-
-    await Dealer.findOneAndUpdate(
-        { email: email },
-        { $set: {
-            'shows.$[el].number_of_tables': numberOfTables,
-            'shows.$[el].notes': notes,
-            'shows.$[el].rent_due': rentDue
-            }
-        },
-        { arrayFilters: [{ 'el.id': id }] }
-    )
-    .catch((err) => {
-        console.log(err);
-        res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-    });
-
-    if (req.body.updated_by_admin) {
-        req.flash('rsvpUpdated', 'RSVP has been updated.');
-        res.redirect(`/admin/rsvp-list/${id}`);
-    } else{
-        next();
+    const admin = req.baseUrl === '/admin';
+    if (admin && !require('./dealerController').isShowAdmin(req)) return res.sendStatus(403);
+    const { id, rsvp_id: rsvpId, notes } = req.body;
+    const email = admin ? req.body.email : req.session.email;
+    const previous = Number(req.body.old_number_of_tables);
+    const count = Number(req.body.number_of_tables);
+    const back = admin ? '/admin/rsvp-list/' + id : '/my-rsvps';
+    if (!/^[a-f0-9]{24}$/i.test(id)) return res.sendStatus(400);
+    if (!/^[a-f0-9]{24}$/i.test(rsvpId)) return res.redirect(back);
+    if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(previous) || previous < 0) {
+        return res.sendStatus(400);
     }
-}
+    const match = { _id: rsvpId, number_of_tables: previous };
+    if (!admin) {
+        if (!email) return res.sendStatus(403);
+        match.email = email;
+        match.paid = { $ne: true };
+    }
+    const change = previous - count;
+    const filter = { _id: id, dealer_rsvp_list: { $elemMatch: match } };
+    if (change < 0) filter.number_of_tables_for_rent = { $gte: -change };
+    try {
+        const rentDue = count * Number(req.body.table_rent);
+        const before = await Show.findOneAndUpdate(filter, {
+            $set: {
+                'dealer_rsvp_list.$.number_of_tables': count,
+                'dealer_rsvp_list.$.notes': notes,
+                'dealer_rsvp_list.$.rent_due': rentDue
+            },
+            $inc: { number_of_tables_for_rent: change }
+        }, { new: false });
+        if (!before) return res.status(409).send('Reservation or availability changed. Please refresh your reservations and try again.');
+        const row = before.dealer_rsvp_list.find(r => String(r._id) === rsvpId);
+        if (row.email) {
+            await Dealer.updateOne({ email: row.email, 'shows.id': id }, { $set: {
+                'shows.$.number_of_tables': count,
+                'shows.$.notes': notes,
+                'shows.$.rent_due': rentDue
+            } });
+        }
+        if (admin) {
+            req.flash('rsvpUpdated', 'RSVP has been updated.');
+            return res.redirect(back);
+        }
+        return next();
+    } catch (err) {
+        return next(err);
+    }
+};
 
 exports.render_update_confirmation = (req, res) => {
     res.render('update-confirmation', {
