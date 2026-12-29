@@ -48,7 +48,7 @@ exports.admin = (data,docs) => {
         paidTotal:money(paid),balance:money(due),gross:money(paid+due)};
 };
 
-// Page across the three organizer-scoped logs with a stable timestamp/id cursor.
+// Page across organizer-scoped logs and dealer signups with a stable timestamp/id cursor.
 exports.activity = async (owners, cursor) => {
     const pageSize = 25;
     const match = typeof cursor === 'string' && /^(older|newer)-(\d{1,13})-([0-9a-f]{24})$/.exec(cursor);
@@ -69,10 +69,42 @@ exports.activity = async (owners, cursor) => {
             label: label || (row.action === 'joined' ? 'Joined waiting list' : 'Left waiting list')
         }));
     };
+    const readSignups = async () => {
+        const Dealer = require('../models/dealer');
+        const ObjectId = require('mongoose').Types.ObjectId;
+        // Match the existing admin dealer directory's visibility and opt-outs.
+        const excludedIds = (process.env.STEVE_DEALER_LIST_EXCLUDE_IDS || '')
+            .split(',').map(id => id.trim()).filter(id => /^[a-f0-9]{24}$/i.test(id));
+        const scope = owners.includes('john bastone')
+            ? { dealer_list_john: true }
+            : { _id: { $nin: excludedIds.map(id => new ObjectId(id)) } };
+        // Dealer documents have no createdAt field. ObjectId stores their creation
+        // timestamp, so historical signups can be shown without a data migration.
+        const pipeline = [
+            { $match: scope },
+            { $project: { name: 1, first_name: 1, last_name: 1, when: { $toDate: '$_id' } } }
+        ];
+        if (match) {
+            const when = new Date(Number(match[2]));
+            pipeline.push({ $match: { $or: [
+                { when: { [op]: when } },
+                { when, _id: { [op]: new ObjectId(match[3]) } }
+            ] } });
+        }
+        pipeline.push({ $sort: { when: direction, _id: direction } }, { $limit: pageSize + 1 });
+        const signups = await Dealer.aggregate(pipeline).option({ maxTimeMS: 2500 });
+        return signups.map(row => ({
+            show: 'VinylSteve', date: 'Dealer list',
+            when: row.when, id: String(row._id),
+            dealer: row.name?.trim() || [row.first_name, row.last_name].filter(Boolean).join(' ').trim() || 'Name not recorded',
+            label: 'New dealer signup'
+        }));
+    };
     const groups = await Promise.all([
         read(require('../models/rsvp'), 'createdAt', 'Reservation'),
         read(require('../models/cancellation'), 'canceledOn', 'Cancellation'),
-        read(require('../models/waitlistEvent'), 'eventAt')
+        read(require('../models/waitlistEvent'), 'eventAt'),
+        readSignups()
     ]);
     const rows = groups.flat().sort((a,b) => direction * (a.when - b.when || a.id.localeCompare(b.id)));
     const activity = rows.slice(0, pageSize);
