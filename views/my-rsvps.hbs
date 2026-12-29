@@ -87,18 +87,54 @@
                     </div>
                 </div>
             </div>
-            <div class="mt-3 mb-3 d-flex flex-row">
+            <div class="mt-3 mb-3 d-flex flex-row flex-wrap">
                 {{#if this.posted_by_steve}}
                     {{#if this.paid}}
                     {{!-- if paid, do not render pay rent button --}}
                     {{else}}
-                        <form action="/create-checkout-session" method="post">
-                            <input type="hidden" name="name" value="{{this.name}}">
-                            <input type="hidden" name="email" value="{{../email}}">
-                            <input type="hidden" name="id" value="{{this.id}}">
-                            <input type="hidden" name="rent_due" value="{{this.rent_due}}">
-                            <button style="width: 90px" type="submit" class="btn btn-success mx-2 mb-2">Pay Rent</button>
-                        </form>
+                        {{#if this.rent_due}}
+                        <button type="button" class="btn btn-success mx-2 mb-2" data-bs-toggle="modal"
+                            data-bs-target="#payRent-{{this.id}}">Pay Rent</button>
+                        <div class="modal fade" id="payRent-{{this.id}}" tabindex="-1"
+                            aria-labelledby="payTitle-{{this.id}}" aria-hidden="true">
+                            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+                                <div class="modal-content text-dark bg-white">
+                                    <div class="modal-header">
+                                        <h2 class="modal-title fs-5" id="payTitle-{{this.id}}">Pay table rent</h2>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                    </div>
+                                    <div class="modal-body">
+                                        <p><strong>{{this.name}}</strong><br>{{this.date}} · {{this.city}}, {{this.state}}</p>
+                                        <p class="fs-5 fw-bold">Table rent: ${{this.rent_due}} USD</p>
+                                        <p>Choose one payment method. Venmo and PayPal have no added fee. We check these payments manually, so your RSVP may still show as unpaid. Please don’t pay twice.</p>
+                                        <p>Include your dealer name, show city and date in the payment note.</p>
+                                        <a class="btn w-100 py-2 fw-bold" href="https://venmo.com/u/irisrecordsjc" target="_blank" rel="noopener noreferrer"
+                                            style="background:#0075b5;color:white">Pay with Venmo</a>
+                                        <p class="small text-center mt-1">Iris Records JC · @irisrecordsjc · Enter ${{this.rent_due}}</p>
+                                        <form action="https://www.paypal.com/cgi-bin/webscr" method="post" target="_blank" rel="noopener noreferrer">
+                                            <input type="hidden" name="cmd" value="_xclick">
+                                            <input type="hidden" name="business" value="clubmekon@gmail.com">
+                                            <input type="hidden" name="currency_code" value="USD">
+                                            <input type="hidden" name="item_name" value="Table rent - {{this.name}} - {{this.date}}">
+                                            <input type="hidden" name="item_number" value="{{this.rsvp_id}}">
+                                            <input type="hidden" name="amount" value="{{this.rent_due}}">
+                                            <input type="hidden" name="no_shipping" value="1">
+                                            <button type="submit" class="btn w-100 py-2 fw-bold" style="background:#003087;color:white">Pay with PayPal</button>
+                                        </form>
+                                        <p class="small text-center mt-1">clubmekon@gmail.com · ${{this.rent_due}}</p>
+                                        <form action="/create-checkout-session" method="post">
+                                            <input type="hidden" name="name" value="{{this.name}}">
+                                            <input type="hidden" name="email" value="{{../email}}">
+                                            <input type="hidden" name="id" value="{{this.id}}">
+                                            <input type="hidden" name="rent_due" value="{{this.rent_due}}">
+                                            <button type="submit" class="btn btn-success w-100 py-2 fw-bold">Pay by card</button>
+                                        </form>
+                                        <p class="small text-center mt-1 mb-0">Stripe · 3.5% fee added at checkout</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {{/if}}
                     {{/if}}
                 {{else}}
                 {{!-- if posted by john do not render pay rent button --}}
