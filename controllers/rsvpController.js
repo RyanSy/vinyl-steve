@@ -13,6 +13,43 @@ const transporter = nodemailer.createTransport({
     },
 });
 
+function reservationInstructions(postedBySteve) {
+    const senderEmail = postedBySteve ? '"Steve Gritzan" <steve@vinylsteve.com>' : '"John Bastone" <john@vinylsteve.com>';
+    const portal = 'https://www.vinylsteve.com/my-rsvps';
+    const payment = postedBySteve
+        ? 'We’ll collect your table rent in cash around 2 PM during the show unless you’ve already paid through VinylSteve. To pay in advance, open My RSVPs and choose Pay Rent. You can use a credit card, Venmo (when available) or PayPal.'
+        : 'Please bring cash for your table rent. John collects it around 1:30 PM during the show.';
+    const cancel = 'If your plans change, it’s your responsibility to cancel as soon as possible so another dealer can take the space.';
+    const steps = 'Open My RSVPs, find this show, choose Delete and confirm.' +
+        (postedBySteve ? ' If you’ve already paid, email recordriots@gmail.com to cancel.' : '');
+    return { senderEmail, payment, cancel, steps, portal };
+}
+
+async function sendTableUpdate(show, email, previous, count, rent) {
+    const { senderEmail, payment, cancel, steps, portal } = reservationInstructions(show.posted_by === 'mayfieldmouse');
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(show.date)
+        ? new Date(show.date + 'T00:00:00Z').toLocaleDateString('en-US', {dateStyle: 'full', timeZone: 'UTC'})
+        : show.date;
+    const tables = n => n + (n === 1 ? ' table' : ' tables');
+    const amount = rent.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+    const heading = 'Your reservation has been updated!';
+    const event = show.name + ' — ' + date;
+    const oldCount = 'Previous reservation: ' + tables(previous);
+    const newCount = 'Updated reservation: ' + tables(count);
+    const due = 'New rent due: ' + amount;
+    const instructions = rent > 0 ? payment : 'No payment is due.';
+    const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    await transporter.sendMail({
+        from: senderEmail, to: email,
+        subject: 'UPDATED RESERVATION — ' + event,
+        text: [heading, event, oldCount, newCount, due, instructions, cancel, steps, portal, 'Steve & John'].join('\n\n'),
+        html: '<h2>' + heading + '</h2><p><strong>' + escape(event) + '</strong></p>' +
+            '<p>' + oldCount + '<br><strong>' + newCount + '<br>' + due + '</strong></p>' +
+            '<p>' + escape(instructions) + '</p><p><strong>' + escape(cancel) + '</strong></p>' +
+            '<p>' + escape(steps) + '</p><p><a href="' + portal + '">Open My RSVPs</a></p><p>Steve &amp; John</p>'
+    });
+}
+
 // save rsvp
 exports.save_rsvp = async (req, res, next) => {
     const user = req.session.name;
@@ -180,16 +217,9 @@ exports.save_rsvp = async (req, res, next) => {
             });
     
     // Only a successful reservation reaches this point, including a booking for the last table.
-    const senderEmail = postedBySteve ? '"Steve Gritzan" <steve@vinylsteve.com>' : '"John Bastone" <john@vinylsteve.com>';
+    const { senderEmail, payment, cancel, steps, portal } = reservationInstructions(postedBySteve);
     const tables = numberOfTables === 1 ? '1 table' : numberOfTables + ' tables';
     const event = show.name + ' on ' + show.date;
-    const portal = 'https://www.vinylsteve.com/my-rsvps';
-    const payment = postedBySteve
-        ? 'We’ll collect your table rent in cash around 2 PM during the show unless you’ve already paid through VinylSteve. To pay in advance, open My RSVPs and choose Pay Rent. You can use a credit card, Venmo (when available) or PayPal.'
-        : 'Please bring cash for your table rent. John collects it around 1:30 PM during the show.';
-    const cancel = 'If your plans change, it’s your responsibility to cancel as soon as possible so another dealer can take the space.';
-    const steps = 'Open My RSVPs, find this show, choose Delete and confirm.' +
-        (postedBySteve ? ' If you’ve already paid, email recordriots@gmail.com to cancel.' : '');
     const lines = [
         'Your reservation is confirmed!',
         'Thanks, ' + user + '! You have reserved ' + tables + ' for ' + event + '.',
@@ -317,9 +347,17 @@ exports.update_rsvp = async (req, res, next) => {
                             'shows.$.rent_due': rent}}, {session});
                 if (saved.matchedCount !== 1) throw new EditError(stale);
             }
-            return {updated, released};
+            return {updated, released, email: row.email, previous: current, rent};
         });
-        if (result.released > 0) await bookings.notifyOpening(result.updated, result.released);
+        // Only a committed quantity change should generate a dealer email.
+        const notices = [];
+        if (result.released !== 0 && result.email) {
+            notices.push(sendTableUpdate(result.updated, result.email, result.previous, count, result.rent));
+        }
+        if (result.released > 0) notices.push(bookings.notifyOpening(result.updated, result.released));
+        for (const notice of await Promise.allSettled(notices)) {
+            if (notice.status === 'rejected') console.error('Reservation notification failed', id, notice.reason?.code);
+        }
         if (admin) {
             req.flash('rsvpUpdated', 'RSVP has been updated.');
             return res.redirect('/admin/rsvp-list/' + id);
