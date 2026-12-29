@@ -26,7 +26,7 @@
 <button data-kind="sold" aria-pressed="false">Sold out</button>
 <button data-kind="waiting" aria-pressed="false">Waiting list</button>
 </div>
-<div class="showrow labels" aria-hidden="true"><small>Date</small><small>Show</small><small>Reserved</small><small>Available</small><small>Waiting</small><small>Rent due</small></div>
+<div class="showrow labels" aria-hidden="true"><small>Date</small><small>Show</small><small>Reserved</small><small>Available</small><small>Waiting</small><small>Tables</small></div>
 {{#each shows}}
 <article class="showrow" data-show="{{#if left}}available{{else}}sold{{/if}}{{#if waiting}} waiting{{/if}}">
 <div>{{month}} {{day}}<span>{{year}}</span></div>
@@ -34,7 +34,12 @@
 <div><b class="mobile">Reserved </b>{{tables_rented}} / {{capacity}}<progress max="100" value="{{percent}}" aria-label="Tables reserved"></progress></div>
 <b class="tag {{#if left}}green{{else}}red{{/if}}">{{#if left}}{{left}} left{{else}}Sold out{{/if}}</b>
 <a href="/admin/waitinglist/{{id}}" aria-label="Waiting list for {{city}} {{month}} {{day}}"><b class="mobile">Waiting </b>{{waiting}}</a>
-<a href="/admin/rsvp-list/{{id}}"><b class="mobile">Due </b>{{balance}}{{#if missing}}*{{/if}} →</a>
+{{#if rsvp}}
+<button type="button" class="button yellow edit-tables" hidden data-id="{{id}}" data-date="{{date_og}}"
+ data-label="{{city}}, {{state}} · {{month}} {{day}}, {{year}} · {{venue}}" data-reserved="{{tables_rented}}"
+ data-available="{{number_of_tables_for_rent}}" data-waiting="{{waiting}}" aria-haspopup="dialog"
+ aria-label="Edit available tables for {{city}} on {{date}}">Edit</button>
+{{else}}<span>RSVPs off</span>{{/if}}
 </article>
 {{else}}<article>No upcoming shows.</article>{{/each}}
 <article id="none" role="status" hidden>No matching shows.</article>
@@ -62,6 +67,21 @@
 </section>
 </aside>
 </div>
+<dialog id="table-editor" aria-labelledby="table-title">
+<form>
+<h2 id="table-title">Edit available tables</h2>
+<p id="table-show"></p>
+<label for="table-count"><strong>Tables still available for rent</strong></label>
+<input type="number" id="table-count" required min="0" step="1" inputmode="numeric" aria-describedby="table-help" autofocus>
+<p id="table-help">Enter 0 for sold out. Existing reservations stay in place.</p>
+<p id="table-total" aria-live="polite"></p>
+<label id="table-notice" hidden><input type="checkbox"> Email everyone on this show’s waiting list about the opening</label>
+<p class="danger" role="alert"></p>
+<div class="actions"><button type="button" class="button">Cancel</button>
+<button type="submit" class="button yellow">Save changes</button></div>
+</form>
+</dialog>
 </main></div>
+<script src="/table-editor.js" defer></script>
 {{> footer}}
 <script src="/dashboard-filter.js" defer></script>
