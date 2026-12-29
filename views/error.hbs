@@ -1,10 +1,20 @@
+{{#if reference}}
+<main class="container py-5 text-start" style="max-width: 38rem">
+    <a class="text-white" href="/">VinylSteve</a>
+    <h1 class="h3 mt-4">{{heading}}</h1>
+    <p role="alert">{{guidance}}</p>
+    <p><a class="btn btn-warning fw-bold" href="{{retryUrl}}">{{retryLabel}}</a></p>
+    <p>If this keeps happening, email <a class="text-white" href="mailto:recordriots@gmail.com?subject=VinylSteve%20help%20{{reference}}">recordriots@gmail.com</a> with the reference below and what you were trying to do. Please leave out passwords and sign-in codes.</p>
+    <p>Reference <strong>{{reference}}</strong></p>
+</main>
+{{else}}
 {{>navbar}}
 
 <div class="vh-100">
     <div class="container-fluid d-flex align-items-center p-3 flex-column">
         {{!-- <h1>{{message}}</h1>
         <h2>{{error.status}}</h2> --}}
-        <p>An unexpected error occured. You may send us a message below for help.</p>
+        <p>An unexpected error occurred. You may send us a message below for help.</p>
     </div>
 
     <div class="container-fluid col-md-6">
@@ -32,4 +42,5 @@
     </div>
 </div>
 
+{{/if}}
 {{> footer}}
