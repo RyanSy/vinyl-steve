@@ -147,7 +147,7 @@
                 {{/if}}
 
                 {{#if this.paid}}
-                {{!-- if paid do not allow dealer to edit or delete --}}
+                <p class="small mb-2">Paid reservations are locked. Please contact the show organizer for changes.</p>
                 {{else}}
                     <form action="/edit-rsvp" method="post">
                             <input type="hidden" name="rsvp_id" value="{{this.rsvp_id}}">
