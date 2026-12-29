@@ -1,0 +1,63 @@
+<link rel="stylesheet" href="/dashboards.css">
+<div class="vs">
+<nav><a class="brand" href="/admin">VinylSteve <small>Admin</small></a>
+<a href="/admin/dealers-list">Dealers</a><a href="#payments">Payments</a><a href="#past">Past shows</a>
+<a href="/my-rsvps">Dealer view</a><a href="/edit-profile">Edit profile</a><a href="/logout">Log out</a>
+<a class="switch" href="/admin?view=classic">Switch to Classic View</a></nav>
+<main>
+{{#if messageSent}}<div role="status" class="alert alert-success">{{messageSent}}</div>{{/if}}
+<div class="heading"><div><h1>Show overview</h1><span>{{name}} · Upcoming shows ({{shows.length}})</span></div>
+<a class="button dark" href="/admin/dealers-list"><i class="bi bi-search"></i> Find a dealer</a></div>
+<div class="metrics">
+<section>Tables reserved <i class="bi bi-grid"></i><strong class="big">{{taken}} / {{total}}</strong><span>{{open}} available</span></section>
+<section>Waiting list <i class="bi bi-clock"></i><strong class="big danger">{{queue}}</strong><span>Sold-out shows · {{sold}}</span></section>
+<section>Rent collected <i class="bi bi-credit-card"></i><strong class="big good">{{paidTotal}}</strong><span>Marked paid</span></section>
+<section>Rent due <i class="bi bi-receipt"></i><strong class="big">{{balance}}</strong><span>{{gross}} booked rent</span></section>
+</div>
+{{#if unknown}}<p class="alert alert-warning">Bookings missing a rent amount ({{unknown}}) are excluded from rent totals.</p>{{/if}}
+<div class="spread">
+<div>
+<section class="listbox">
+<h2>Upcoming shows</h2>
+<div class="actions filters" hidden>
+<input type="search" id="findShow" placeholder="Search shows" aria-label="Search upcoming shows">
+<button data-kind="all" aria-pressed="true">All</button>
+<button data-kind="available" aria-pressed="false">Available</button>
+<button data-kind="sold" aria-pressed="false">Sold out</button>
+<button data-kind="waiting" aria-pressed="false">Waiting list</button>
+</div>
+<div class="showrow labels" aria-hidden="true"><small>Date</small><small>Show</small><small>Reserved</small><small>Available</small><small>Waiting</small><small>Rent due</small></div>
+{{#each shows}}
+<article class="showrow" data-show="{{#if left}}available{{else}}sold{{/if}}{{#if waiting}} waiting{{/if}}">
+<div>{{month}} {{day}}<span>{{year}}</span></div>
+<div><a href="/admin/rsvp-list/{{id}}">{{city}}, {{state}}</a><span>{{name}} · {{venue}}</span></div>
+<div><b class="mobile">Reserved </b>{{tables_rented}} / {{capacity}}<progress max="100" value="{{percent}}" aria-label="Tables reserved"></progress></div>
+<b class="tag {{#if left}}green{{else}}red{{/if}}">{{#if left}}{{left}} left{{else}}Sold out{{/if}}</b>
+<a href="/admin/waitinglist/{{id}}" aria-label="Waiting list for {{city}} {{month}} {{day}}"><b class="mobile">Waiting </b>{{waiting}}</a>
+<a href="/admin/rsvp-list/{{id}}"><b class="mobile">Due </b>{{balance}}{{#if missing}}*{{/if}} →</a>
+</article>
+{{else}}<article>No upcoming shows.</article>{{/each}}
+<article id="none" role="status" hidden>No matching shows.</article>
+</section>
+<section id="payments" class="listbox"><h2>Payments by show</h2>
+{{#each shows}}<article class="heading"><a href="/admin/rsvp-list/{{id}}">{{city}}, {{state}} · {{month}} {{day}}, {{year}}</a>
+<div><b class="good">{{paidTotal}} paid</b> · {{balance}} due{{#if missing}} · {{missing}} missing amounts{{/if}}</div></article>
+{{else}}<article>No upcoming payments.</article>{{/each}}</section>
+<section id="past" class="listbox"><h2>Past shows</h2>
+{{#each pastShows}}<article><a href="/admin/rsvp-list/{{id}}">{{month}} {{day}}, {{year}} · {{city}}, {{state}} · {{name}}</a>
+<details><summary>Archive notes</summary><p class="notes">{{tables_rented}} tables rented · {{number_of_tables_for_rent}} left<br>{{archive_notes}}</p></details></article>
+{{else}}<article>No archived shows.</article>{{/each}}</section>
+</div>
+<aside>
+{{#with first}}<section class="hero"><small>Next show</small><h2>{{city}}, {{state}}</h2><b>{{month}} {{day}} · {{venue}}</b>
+<p>{{tables_rented}} tables reserved</p>
+<a class="button dark wide" href="/admin/rsvp-list/{{id}}">View dealer list →</a>
+<div class="actions"><a href="/admin/print-view/{{id}}">Print list</a><a href="/admin/waitinglist/{{id}}">Waiting list ({{waiting}})</a></div></section>{{/with}}
+<section class="listbox"><h2>Recent activity</h2>
+{{#each activity}}<article><small>{{day}}</small><br><strong>{{label}}</strong><span>{{show}} · {{date}}</span></article>
+{{else}}<article>{{#if activityUnavailable}}Activity temporarily unavailable.{{else}}No activity in the past week.{{/if}}</article>{{/each}}</section>
+</aside>
+</div>
+</main></div>
+{{> footer}}
+<script src="/dashboard-filter.js" defer></script>
