@@ -25,45 +25,32 @@ function getSenderEmail(postedBy) {
     return '"Steve Gritzan" <steve@vinylsteve.com>';
 }
 
-// check if dealer exists, if so, list shows, if not prompt for info
+// Rebuild dealer state from the authenticated identity even on a direct link.
 exports.check_if_dealer_exists = async (req, res, next) => {
-    const image = JSON.stringify(req.oidc.user.picture).replace(/"/g, '');
-    const email = JSON.stringify(req.oidc.user.email).replace(/"/g, '');
-
-    const filter = { 
-        email: email 
-    };
-
-    await Dealer.findOne(filter)
-        .then((result) => {
-            if (result == null) {
-                const userInfo = {
-                    image: image,
-                    email: email
-                };
-                res.render('signup-form', userInfo);
-            }
-            else if (result.first_name) {
-                req.session.user_id = result._id.toString();
-                req.session.name = `${result.first_name} ${result.last_name}`;
-                req.session.email = result.email;
-                req.session.image = result.image;
-                next();
-            }
-            // next clause included because dealer model included only one property for name
-            else if (result.name) {
-                req.session.user_id = result._id.toString();
-                req.session.name = result.name;
-                req.session.email = result.email;
-                req.session.image = result.image;
-                next();
-            }
-        })
-        .catch((err) =>{
-            console.log(err);
-            res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-        });
-}
+    try {
+        const user = req.oidc?.user;
+        const email = typeof user?.email === 'string' ? user.email.trim() : '';
+        const image = typeof user?.picture === 'string' ? user.picture : '';
+        const session = req.session;
+        if (!session) return next(Object.assign(new Error(), { code: 'SESSION_UNAVAILABLE', status: 503 }));
+        delete session.user_id;
+        delete session.email;
+        delete session.name;
+        delete session.image;
+        if (!email) return next(Object.assign(new Error(), { code: 'LOGIN_EMAIL_MISSING', status: 401 }));
+        const dealer = await Dealer.findOne({ email });
+        if (!dealer) {
+            console.info(JSON.stringify({event: 'dealer_profile_required', page: req.route?.path === '/my-rsvps' ? 'reservations' : 'dealer'}));
+            return res.render('signup-form', { email, image });
+        }
+        session.user_id = String(dealer._id);
+        session.email = dealer.email;
+        session.name = [dealer.first_name, dealer.last_name].filter(Boolean).join(' ') || dealer.name || user.name || 'Dealer';
+        session.image = dealer.image || image;
+        res.locals.currentDealer = dealer;
+        return next();
+    } catch (err) { return next(err); }
+};
 
 // Edit the welcome message here. Both email formats use the same rules.
 function dealerWelcome(dealer) {
@@ -133,7 +120,7 @@ exports.save_dealer_info = async (req, res, next) => {
 };
 
 // show dealer rsvps - dealer view
-exports.show_dealer_rsvps = async (req, res) => {
+exports.show_dealer_rsvps = async (req, res, next) => {
     const name = req.session.name;
     // *** TODO *** find fallback image
     const image = req.session.image;
@@ -160,9 +147,11 @@ exports.show_dealer_rsvps = async (req, res) => {
     };
 
     try {
-        const result = await Dealer.find({ email: email });
-
-        const allShows = result[0].shows;
+        const dealer = res.locals.currentDealer;
+        if (!dealer || dealer.email !== email) {
+            return next(Object.assign(new Error(), { code: 'DEALER_SESSION_MISMATCH', status: 401 }));
+        }
+        const allShows = dealer.shows || [];
 
         for (let i = 0; i < allShows.length; i++) {
             const dealerShow = allShows[i];
@@ -222,10 +211,7 @@ exports.show_dealer_rsvps = async (req, res) => {
 
         waitingListShows = sortByDate(waitingListShows, true);
     } catch(err) {
-        console.error(err);
-        // Handle database or other errors
-        res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-        return; 
+        return next(err);
     }
         
     const dataObject = {
