@@ -132,7 +132,11 @@ exports.show_dealer_rsvps = async (req, res) => {
 
                 // Check if the show date is today or in the future
                 if (moment().isSameOrBefore(rawDate, 'day')) {
-                    shows.push(dealerShow); // Only push upcoming shows
+                    const booking = showData.dealer_rsvp_list.find(row => row.email === email);
+                    if (booking) {
+                        shows.push({ ...dealerShow.toObject(), rsvp_id: String(booking._id),
+                            number_of_tables: booking.number_of_tables, paid: booking.paid || dealerShow.paid });
+                    }
                 } 
                 // Past shows are now ignored and not added to the 'shows' array.
             } else {
@@ -157,6 +161,7 @@ exports.show_dealer_rsvps = async (req, res) => {
                 waitingListShows.push({
                     id: showData._id.toString(),
                     user_id: waitingListEntry ? waitingListEntry.user_id : undefined,
+                    wait_id: String(waitingListEntry._id),
                     name: showData.name,
                     city: showData.city,
                     state: showData.state,
@@ -188,110 +193,109 @@ exports.show_dealer_rsvps = async (req, res) => {
     res.render('my-rsvps', dataObject);
 }
 
-// delete rsvp - dealer
-exports.delete_rsvp = async (req, res, next) => {
-    const name = req.session.name;
-    const email = req.session.email;
-    const showId = req.body.show_id;
-    const showName = req.body.show_name;
-    const date = req.body.date;
-    const postedBy = req.body.posted_by;
-    const numberOfTables = Number(req.body.number_of_tables);
+exports.isShowAdmin = req => [
+    'clubmekon@gmail.com',
+    'recordriots@gmail.com',
+    'recordshowmania@gmail.com',
+    'exilecds@optonline.net',
+    'ryanb.sy@gmail.com',
+    'johnbastone@optonline.net'
+].includes(req.oidc.user.email);
 
-    // update show collection
-    const showFilter = {
-        _id: showId
-    };
-    const showUpdate = { 
-        $pull: {
-            dealer_rsvp_list: {
-                email: email
-            }
-        },
-        $inc: {
-            number_of_tables_for_rent: numberOfTables
+const validId = id => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
+
+// A reservation ID changes on rebooking. Never release a newer booking
+// from an old form, or credit tables based on a browser-supplied count.
+exports.cancelBooking = async (req, res, next, admin = false) => {
+    const showId = admin ? req.body.id : req.body.show_id;
+    const rsvpId = req.body.rsvp_id;
+    if (admin && !exports.isShowAdmin(req)) return res.sendStatus(403);
+    const done = () => admin ? res.redirect('/admin/rsvp-list/' + showId) : next();
+    if (!validId(showId)) return res.sendStatus(400);
+    if (!validId(rsvpId)) return done();
+    try {
+        const show = await Show.findById(showId).lean();
+        const row = show?.dealer_rsvp_list.find(r => String(r._id) === rsvpId);
+        if (!row || (!admin && (!req.session.email || row.email !== req.session.email || row.paid))) return done();
+        const count = row.number_of_tables;
+        if (!Number.isSafeInteger(count) || count < 0) return res.sendStatus(409);
+        const email = row.email;
+        const name = row.name;
+        const showName = show.name;
+        const date = show.date;
+        const postedBy = show.posted_by;
+        const match = { _id: rsvpId, number_of_tables: count };
+        if (email) match.email = email;
+        if (!admin) match.paid = { $ne: true };
+
+        // Capture only the original dealer-side entry before releasing the tables.
+        const dealer = email ? await Dealer.findOne({ email }).lean() : null;
+        const mirror = dealer?.shows.find(s => s.id === showId);
+        const released = await Show.findOneAndUpdate(
+            { _id: showId, dealer_rsvp_list: { $elemMatch: match } },
+            { $pull: { dealer_rsvp_list: { _id: rsvpId } },
+              $inc: { number_of_tables_for_rent: count } },
+            { new: true }
+        );
+        if (!released) return done();
+        if (mirror?._id && !released.dealer_rsvp_list.some(r => r.email === email)) {
+            await Dealer.updateOne({ _id: dealer._id },
+                { $pull: { shows: { _id: mirror._id, id: showId } } });
         }
-    };
-    await Show.updateOne(showFilter, showUpdate)
-        .catch((err) => {
-            console.log(err)
-            res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-            return;    
-        });
+        if (admin) req.flash('dealerDeleted', 'Dealer has been deleted.');
 
-    // update dealer collection
-    const dealerFilter = { 
-        email: email 
-    };
-    const dealerUpdate = { $pull: {
-        shows: {
-            id: showId
-        }
-    } };
-    await Dealer.updateOne(dealerFilter, dealerUpdate)
-        .catch((err) => {
-            console.log(err)
-            res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-            return;    
-        });
-
-    // save to cancellation collection
-    const cancellation = new Cancellation({
-        name: name,
-        show: showName,
-        date: date,
-        posted_by: postedBy,
-        canceledOn: new Date()
-    });
-
-    await cancellation.save()
-        .catch((err) => {
-            console.log(err);
-            res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-        });
-    
-    await transporter.sendMail({
-            from: '"Vinyl Steve" <info@vinylsteve.com>', // sender address
-            to: 'ryanbsy@gmail.com', 
-            subject: 'Vinyl Steve Cancellation', // subject line
-            text: `${name} has canceled their RSVP for "${showName}" on ${date}.`, // plain text body
-            /**
-             * html:// html body
-             *  */ 
-        }).catch(console.error);
-
-    // notify anyone on the waiting list that a table opened up. Re-query
-    // rather than reuse an earlier read, since we need the state after the
-    // $inc/$pull above was applied.
-    const showAfterCancellation = await Show.findOne({ _id: showId }).catch((err) => {
-        console.log(err);
-        return null;
-    });
-
-    if (showAfterCancellation && showAfterCancellation.waiting_list.length > 0) {
-        const senderEmail = getSenderEmail(postedBy);
-
-        const textMessage = `Good news! A table has opened up for ${showName} on ${date}, since another dealer canceled their reservation. If you'd still like a table, please go to vinylsteve.com and RSVP as soon as possible \u2014 tables are given out on a first-come, first-served basis, so this isn't a guaranteed spot. If you're no longer interested, there's nothing you need to do.`;
-
-        const htmlMessage = `<p>Good news! A table has opened up for <strong>${showName}</strong> on ${date}, since another dealer canceled their reservation.</p>
-        <p>If you'd still like a table, please go to <a href="https://vinylsteve.com">vinylsteve.com</a> and RSVP as soon as possible &mdash; tables are given out on a first-come, first-served basis, so this isn't a guaranteed spot.</p>
-        <p>If you're no longer interested, there's nothing you need to do.</p>`;
-
-        // Send individually (not bcc) so a bad address for one dealer
-        // doesn't block delivery to the others.
-        for (const entry of showAfterCancellation.waiting_list) {
-            await transporter.sendMail({
-                from: senderEmail,
-                to: entry.email,
-                subject: `Table Available: ${showName} - ${date}`,
-                text: textMessage,
-                html: htmlMessage
+        if (admin) return done();
+        await new Cancellation({ name, show: showName, date, posted_by: postedBy, canceledOn: new Date() }).save();
+        await transporter.sendMail({
+                from: '"Vinyl Steve" <info@vinylsteve.com>', // sender address
+                to: 'ryanbsy@gmail.com',
+                subject: 'Vinyl Steve Cancellation', // subject line
+                text: `${name} has canceled their RSVP for "${showName}" on ${date}.`, // plain text body
+                /**
+                 * html:// html body
+                 *  */
             }).catch(console.error);
+
+        // A retry, a zero-table booking or a still-full show must not produce alerts.
+        if (count > 0 && released.number_of_tables_for_rent > 0 && released.waiting_list.length) {
+            const senderEmail = getSenderEmail(postedBy);
+
+            const textMessage = `Good news! A table has opened up for ${showName} on ${date}, since another dealer canceled their reservation. If you'd still like a table, please go to vinylsteve.com and RSVP as soon as possible \u2014 tables are given out on a first-come, first-served basis, so this isn't a guaranteed spot. If you're no longer interested, there's nothing you need to do.`;
+
+            const htmlMessage = `<p>Good news! A table has opened up for <strong>${showName}</strong> on ${date}, since another dealer canceled their reservation.</p>
+            <p>If you'd still like a table, please go to <a href="https://vinylsteve.com">vinylsteve.com</a> and RSVP as soon as possible &mdash; tables are given out on a first-come, first-served basis, so this isn't a guaranteed spot.</p>
+            <p>If you're no longer interested, there's nothing you need to do.</p>`;
+
+            // Send individually (not bcc) so a bad address for one dealer
+            // doesn't block delivery to the others.
+            const notified = new Set();
+            for (const entry of released.waiting_list) {
+                if (!entry.email || notified.has(entry.email)) continue;
+                // A table may have been claimed or the recipient may have left during delivery.
+                const available = await Show.exists({ _id: showId,
+                    number_of_tables_for_rent: { $gt: 0 },
+                    'waiting_list.email': entry.email,
+                    'dealer_rsvp_list.email': { $ne: entry.email }
+                });
+                if (!available) continue;
+                notified.add(entry.email);
+                await transporter.sendMail({
+                    from: senderEmail,
+                    to: entry.email,
+                    subject: `Table Available: ${showName} - ${date}`,
+                    text: textMessage,
+                    html: htmlMessage
+                }).catch(console.error);
+            }
         }
+
+        return done();
+    } catch (err) {
+        return next(err);
     }
-    
-    next();
-}
+};
+
+exports.delete_rsvp = (req, res, next) => exports.cancelBooking(req, res, next);
 
 // save dealer to waitinglist
 exports.save_dealer_to_waitinglist = async (req, res) => {
@@ -324,10 +328,12 @@ exports.save_dealer_to_waitinglist = async (req, res) => {
     // also covers the race where two requests from the same dealer land
     // at nearly the same time (including one that RSVPs while the other
     // is still trying to join the waiting list).
-    await Show.findOneAndUpdate(
+    const joined = await Show.findOneAndUpdate(
         { _id: showId, 'waiting_list.email': { $ne: email }, 'dealer_rsvp_list.email': { $ne: email } },
         { $push: { waiting_list: { user_id: userId, name: name, email: email } } }
     );
+
+    if (!joined) return res.redirect('/my-rsvps');
 
     // log waitlist join for the daily summary email
     const waitlistJoinEvent = new WaitlistEvent({
@@ -365,44 +371,37 @@ exports.save_dealer_to_waitinglist = async (req, res) => {
     res.render('waitinglist-confirmation');
 }
 
-// leave waiting list - dealer
-exports.leave_waiting_list = async (req, res) => {
-    const showId = req.body.show_id;
-    const email = req.session.email;
-
-    // read the show + matching waiting_list entry first so we still have
-    // the dealer's name and the show's name/date/posted_by to log, since
-    // $pull below removes that entry from the document entirely
-    const show = await Show.findOne({ _id: showId });
-    const waitlistEntry = show ? show.waiting_list.find((entry) => entry.email === email) : null;
-
-    await Show.updateOne(
-        { _id: showId },
-        { $pull: { waiting_list: { email: email } } }
-    ).catch((err) => {
-        console.log(err);
-        res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-    });
-
-    // log waitlist leave for the daily summary email
-    if (show) {
-        const waitlistLeaveEvent = new WaitlistEvent({
-            name: waitlistEntry ? waitlistEntry.name : req.session.name,
-            email: email,
-            show: show.name,
-            date: show.date,
-            posted_by: show.posted_by,
-            action: 'left',
-            eventAt: new Date()
-        });
-
-        await waitlistLeaveEvent.save().catch((err) => {
-            console.log(err);
-        });
+// Leaving a queue never changes inventory or a confirmed booking. Return the
+// pre-update document so only the request that removed this entry logs a leave.
+exports.leaveQueue = async (req, res, next, admin = false) => {
+    const { show_id: showId, wait_id: waitId } = req.body;
+    if (admin && !exports.isShowAdmin(req)) return res.sendStatus(403);
+    if (!validId(showId)) return res.sendStatus(400);
+    const target = admin ? '/admin/waitinglist/' + showId : '/my-rsvps';
+    if (!validId(waitId)) return res.redirect(target);
+    const entry = { _id: waitId };
+    if (!admin) {
+        if (!req.session.email) return res.sendStatus(403);
+        entry.email = req.session.email;
     }
+    try {
+        const before = await Show.findOneAndUpdate(
+            { _id: showId, waiting_list: { $elemMatch: entry } },
+            { $pull: { waiting_list: entry } }, { new: false }
+        );
+        if (before) {
+            const left = before.waiting_list.find(w => String(w._id) === waitId);
+            await new WaitlistEvent({ name: left.name, email: left.email, show: before.name,
+                date: before.date, posted_by: before.posted_by, action: 'left', eventAt: new Date()
+            }).save();
+        }
+        return res.redirect(target);
+    } catch (err) {
+        return next(err);
+    }
+};
 
-    res.redirect('/my-rsvps');
-}
+exports.leave_waiting_list = (req, res, next) => exports.leaveQueue(req, res, next);
 
 // render discount page
 exports.render_discount_page = (req, res) => {
