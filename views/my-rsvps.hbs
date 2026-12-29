@@ -106,6 +106,11 @@
                                     <div class="modal-body">
                                         <p><strong>{{this.name}}</strong><br>{{this.date}} · {{this.city}}, {{this.state}}</p>
                                         <p class="fs-5 fw-bold">Table rent: ${{this.rent_due}} USD</p>
+                                        {{#if ../paypalClientId}}
+                                        <p>PayPal and Venmo have no added fee. Venmo appears when available. Your RSVP will show PAID once payment is confirmed.</p>
+                                        <div class="wallet-checkout" data-show="{{this.id}}" data-rsvp="{{this.rsvp_id}}"></div>
+                                        <p role="status" class="wallet-status small text-center"></p>
+                                        {{else}}
                                         <p>Choose one payment method. Venmo and PayPal have no added fee. We check these payments manually, so your RSVP may still show as unpaid. Please don’t pay twice.</p>
                                         <p>Include your dealer name, show city and date in the payment note.</p>
                                         <a class="btn w-100 py-2 fw-bold" href="https://venmo.com/u/irisrecordsjc" target="_blank" rel="noopener noreferrer"
@@ -122,6 +127,7 @@
                                             <button type="submit" class="btn w-100 py-2 fw-bold" style="background:#003087;color:white">Pay with PayPal</button>
                                         </form>
                                         <p class="small text-center mt-1">irisorders@yahoo.com · ${{this.rent_due}}</p>
+                                        {{/if}}
                                         <form action="/create-checkout-session" method="post">
                                             <input type="hidden" name="name" value="{{this.name}}">
                                             <input type="hidden" name="email" value="{{../email}}">
@@ -258,4 +264,48 @@
     
 </div>
 
+{{#if paypalClientId}}
+<script src="https://www.paypal.com/sdk/js?client-id={{paypalClientId}}&amp;currency=USD&amp;enable-funding=venmo&amp;disable-funding=card,credit,paylater"></script>
+<script>
+(() => {
+  async function send(path, body) {
+    const response = await fetch('/paypal/' + path, {
+      method: 'POST', headers: {'Content-Type':'application/json', 'X-VinylSteve':'checkout'},
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) throw new Error('Payment could not be confirmed');
+    return response.json();
+  }
+  document.addEventListener('shown.bs.modal', async event => {
+    const box = event.target.querySelector('.wallet-checkout');
+    if (!box || box.dataset.started) return;
+    box.dataset.started = 'yes';
+    const status = box.nextElementSibling;
+    const card = event.target.querySelector('form[action="/create-checkout-session"] button');
+    const failed = () => {
+      status.textContent = card.disabled ? 'Payment is unconfirmed. Please do not pay again. Refresh My RSVPs or contact Steve at recordriots@gmail.com.' : 'Checkout unavailable. Refresh My RSVPs and check your reservation before trying again.';
+    };
+    try {
+      for (const fundingSource of [paypal.FUNDING.PAYPAL, paypal.FUNDING.VENMO]) {
+        const button = paypal.Buttons({fundingSource,
+          style: {layout:'vertical', height:44},
+          createOrder: async () => (await send('orders', {show:box.dataset.show, rsvp:box.dataset.rsvp})).id,
+          onApprove: async data => {
+            card.disabled = true;
+            box.style.pointerEvents = 'none';
+            status.textContent = 'Confirming payment. Please do not pay again.';
+            const result = await send('capture', {id:data.orderID});
+            if (result.paid) location.reload();
+            else failed();
+          },
+          onError: failed
+        });
+        if (button.isEligible()) await button.render(box.appendChild(document.createElement('div')));
+      }
+      if (!box.children.length) failed();
+    } catch { failed(); }
+  });
+})();
+</script>
+{{/if}}
 {{> footer}}
