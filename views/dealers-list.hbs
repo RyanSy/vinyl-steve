@@ -55,7 +55,7 @@
         <br>
         <div class="d-flex justify-content-center">
             <div class="col-auto">
-                <input type="search" id="searchInput" class="form-control" oninput="filterByName(event)"
+                <input type="search" id="searchInput" class="form-control" {{#unless canViewHistory}}oninput="filterByName(event)"{{/unless}}
                     placeholder="Search dealers...">
             </div>
         </div>
@@ -68,6 +68,11 @@
                 <option value="future">Most future bookings</option>
             </select>
         </div>
+        <div class="form-check d-inline-flex align-items-center gap-2 mt-3">
+            <input type="checkbox" class="form-check-input" id="pastOnlyFilter">
+            <label class="form-check-label" for="pastOnlyFilter">Past bookings, no future bookings</label>
+        </div>
+        <p id="dealerResultsCount" class="small mt-2 mb-0" role="status" aria-live="polite"></p>
         {{/if}}
     </div>
     <br>
@@ -190,6 +195,26 @@
     const list = document.getElementById('dealerList');
     const select = document.getElementById('bookingSort');
     const originalRows = Array.from(list.querySelectorAll(':scope > p.border-bottom'));
+    const search = document.getElementById('searchInput');
+    const pastOnly = document.getElementById('pastOnlyFilter');
+    const resultCount = document.getElementById('dealerResultsCount');
+    const normalize = text => text.trim().replace(/\s+/g, ' ').toLowerCase();
+    const searchable = originalRows.map(row => normalize(row.textContent));
+    function applyFilters() {
+        const term = normalize(search.value);
+        let visible = 0;
+        originalRows.forEach((row, i) => {
+            const matchesHistory = !pastOnly.checked ||
+                (Number(row.dataset.pastCount) > 0 && Number(row.dataset.futureCount) === 0);
+            const matches = matchesHistory && searchable[i].includes(term);
+            row.style.display = matches ? '' : 'none';
+            if (matches) visible++;
+        });
+        resultCount.textContent = 'Showing ' + visible + ' of ' + originalRows.length + ' dealers';
+    }
+    search.addEventListener('input', applyFilters);
+    pastOnly.addEventListener('change', applyFilters);
+    applyFilters();
     select.addEventListener('change', function () {
         const rows = originalRows.slice();
         const key = select.value === 'past' ? 'pastCount' :
