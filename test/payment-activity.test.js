@@ -105,14 +105,16 @@ test('paid Stripe confirmation updates both records and creates just one scoped 
     assert.equal(res.code, 409);
 });
 
-test('activity includes verified Stripe and wallet payments, retains existing entries and scopes by organizer', async () => {
+test('activity includes verified Stripe, wallet and manual payments, retains existing entries and scopes by organizer', async () => {
     let walletReads = 0;
     const when = new Date('2026-12-30T14:00:00Z');
     const stripeRows = [
         { _id: '000000000000000000000001', name: 'Stripe Vendor', email, show: 'Buffalo Record Riot',
           date: '2027-01-02', paidAt: when, method: 'Stripe', rent_due: 100, posted_by: 'mayfieldmouse' },
         { _id: '000000000000000000000002', name: 'John Vendor', show: 'John show',
-          date: '2027-01-03', paidAt: when, method: 'Stripe', rent_due: 80, posted_by: 'john bastone' }
+          date: '2027-01-03', paidAt: when, method: 'Stripe', rent_due: 80, posted_by: 'john bastone' },
+        { _id: '000000000000000000000005', name: 'Manual Vendor', show: 'Erie Record Riot',
+          date: '2027-01-30', paidAt: when, method: 'Manual', rent_due: 100, posted_by: 'mayfieldmouse' }
     ];
     function model(rows) {
         return { find: filter => {
@@ -141,7 +143,8 @@ test('activity includes verified Stripe and wallet payments, retains existing en
     });
     const steve = await dashboard.activity(['mayfieldmouse', 'ryan sy']);
     const paid = steve.activity.filter(r => r.label === 'PAID');
-    assert.equal(paid.length, 2);
+    assert.equal(paid.length, 3);
+    assert.ok(paid.some(r => r.dealer === 'Manual Vendor' && r.paymentDetail.includes('100') && r.paymentDetail.endsWith('Manual')));
     assert.ok(paid.some(r => r.dealer === 'Stripe Vendor' && r.paymentDetail.includes('Stripe')));
     assert.ok(paid.some(r => r.dealer === 'Wallet Vendor' && r.show === 'Rochester Record Riot' && r.date === '2027-01-03' && r.paymentDetail.includes('Venmo')));
     assert.ok(steve.activity.some(r => r.label === 'Reservation'));
@@ -151,4 +154,106 @@ test('activity includes verified Stripe and wallet payments, retains existing en
     assert.equal(john.activity.length, 1);
     assert.equal(john.activity[0].dealer, 'John Vendor');
     assert.equal(walletReads, 1);
+});
+
+
+test('manual payment is authorized, atomic, deduplicated and does not alter reservations or waiting lists', async () => {
+    const row = { _id: id, name: 'Test Vendor', email, rent_due: 100, number_of_tables: 2, paid: false };
+    const mirror = { _id: 'cccccccccccccccccccccccc', id: showId, rent_due: 100, number_of_tables: 2, paid: false };
+    const dealer = { _id: 'dddddddddddddddddddddddd', shows: [mirror] };
+    const show = { name: 'Erie Record Riot', date: '2027-01-30', posted_by: 'mayfieldmouse',
+        dealer_rsvp_list: [row], number_of_tables_for_rent: 5, waiting_list: [{name: 'Test waitlist'}] };
+    const events = [];
+    let writes = 0, failEvent = false, hasDealer = true;
+    const session = {};
+    const query = value => ({ session: actual => {
+        assert.equal(actual, session);
+        return { lean: async () => value };
+    } });
+    const controller = readController('controllers/adminController.js', {
+        '../models/show': {
+            findOne: filter => query(filter._id === showId && filter.posted_by.$in.includes(show.posted_by) ? show : null),
+            db: { transaction: async fn => {
+                const oldRow = row.paid, oldMirror = mirror.paid, size = events.length;
+                try { return await fn(session); }
+                catch (err) { row.paid = oldRow; mirror.paid = oldMirror; events.length = size; throw err; }
+            } },
+            updateOne: async (filter, update, opts) => {
+                assert.equal(opts.session, session);
+                assert.equal(filter._id, showId);
+                assert.ok(filter.posted_by.$in.includes(show.posted_by));
+                assert.equal(filter.dealer_rsvp_list.$elemMatch._id, id);
+                assert.equal(filter.dealer_rsvp_list.$elemMatch.paid.$ne, true);
+                assert.deepEqual(Object.keys(update), ['$set']);
+                assert.deepEqual(Object.keys(update.$set), ['dealer_rsvp_list.$.paid']);
+                assert.equal(update.$set['dealer_rsvp_list.$.paid'], true);
+                writes++; row.paid = true; return { modifiedCount: 1 };
+            }
+        },
+        '../models/dealer': {
+            findOne: filter => query(filter.email === email && hasDealer ? dealer : null),
+            updateOne: async (filter, update, opts) => {
+                assert.equal(opts.session, session);
+                assert.equal(filter._id, dealer._id);
+                assert.equal(filter.shows.$elemMatch._id, mirror._id);
+                assert.equal(filter.shows.$elemMatch.id, showId);
+                assert.equal(filter.shows.$elemMatch.paid.$ne, true);
+                assert.deepEqual(Object.keys(update), ['$set']);
+                assert.deepEqual(Object.keys(update.$set), ['shows.$.paid']);
+                assert.equal(update.$set['shows.$.paid'], true);
+                mirror.paid = true; return { modifiedCount: 1 };
+            }
+        },
+        '../models/paymentEvent': {
+            init: async () => {},
+            create: async (items, opts) => {
+                assert.equal(opts.session, session);
+                if (failEvent) throw new Error('test transaction rollback');
+                events.push(...items);
+            }
+        },
+        './dealerController': {}, moment: {}, '../util/helperFunctions': {}
+    });
+    const request = async (overrides = {}, actor = 'clubmekon@gmail.com') => {
+        const req = { oidc: { user: { email: actor } }, session: {manualPaymentToken:'test-csrf'},
+            body: { id: showId, rsvp_id: id, csrf:'test-csrf', expected_rent: '100',
+                expected_tables:'2', ...overrides }, flash() {} };
+        const res = { sendStatus: code => code, status: code => ({ send: () => code }), redirect: url => url };
+        return controller.markPaid(req, res, err => { throw err; });
+    };
+    assert.equal(await request({}, email), 403);
+    assert.equal(await request({}, 'johnbastone@optonline.net'), 403);
+    assert.equal(await request({csrf:'bad'}), 403);
+    assert.equal(await request({expected_rent:'80'}), 409);
+    assert.equal(await request({expected_tables:'1'}), 409);
+    assert.equal(writes, 0);
+    failEvent = true;
+    await assert.rejects(request(), /test transaction rollback/);
+    assert.equal(row.paid, false);
+    assert.equal(mirror.paid, false);
+    assert.equal(events.length, 0);
+    failEvent = false;
+    assert.equal(await request(), '/admin/rsvp-list/' + showId);
+    assert.equal(row.paid, true);
+    assert.equal(mirror.paid, true);
+    assert.equal(events.length, 1);
+    assert.equal(events[0].method, 'Manual');
+    assert.equal(events[0].posted_by, show.posted_by);
+    assert.equal(events[0].rent_due, 100);
+    assert.equal(events[0].reservation, id);
+    assert.ok(events[0].paidAt instanceof Date);
+    assert.equal(await request(), '/admin/rsvp-list/' + showId);
+    assert.equal(events.length, 1);
+    // A previously paid mirror cannot create a second payment event.
+    row.paid = false;
+    assert.equal(await request(), 409);
+    assert.equal(events.length, 1);
+    // Admin-added reservations can also be paid without a portal account.
+    hasDealer = false;
+    assert.equal(await request(), '/admin/rsvp-list/' + showId);
+    assert.equal(row.paid, true);
+    assert.equal(events.length, 2);
+    assert.equal(show.number_of_tables_for_rent, 5);
+    assert.equal(show.waiting_list.length, 1);
+    assert.equal(row.number_of_tables, 2);
 });
