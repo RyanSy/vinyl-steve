@@ -308,6 +308,31 @@ exports.delete_discount = async (req, res) => {
     res.redirect(`/admin/rsvp-list/${id}`);
 };
 
+// Count each retained, confirmed show once per dealer email.
+function bookingCountsByEmail(shows, today) {
+    const counts = new Map();
+    for (const show of shows) {
+        if (!moment(show.date, 'YYYY-MM-DD', true).isValid()) continue;
+        const key = show.date >= today ? 'upcomingCount' : 'pastCount';
+        const emails = new Set((show.dealer_rsvp_list || [])
+            .map(row => typeof row.email === 'string' ? row.email.toLowerCase() : '')
+            .filter(Boolean));
+        for (const email of emails) {
+            if (!counts.has(email)) counts.set(email, { upcomingCount: 0, pastCount: 0 });
+            counts.get(email)[key]++;
+        }
+    }
+    return counts;
+}
+
+function bookingHistoryToday() {
+    const dateParts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    const part = type => dateParts.find(p => p.type === type).value;
+    return [part('year'), part('month'), part('day')].join('-');
+}
+
 // render dealers list or one dealer's reservation history
 exports.render_dealers_list = async (req, res, next) => {
     try {
@@ -332,11 +357,7 @@ exports.render_dealers_list = async (req, res, next) => {
 
             const upcoming = [], past = [];
             const email = typeof dealer.email === 'string' ? dealer.email.trim() : '';
-            const dateParts = new Intl.DateTimeFormat('en-US', {
-                timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
-            }).formatToParts(new Date());
-            const part = type => dateParts.find(p => p.type === type).value;
-            const today = [part('year'), part('month'), part('day')].join('-');
+            const today = bookingHistoryToday();
             if (email) {
                 // Use the show's reservation roster as the source of truth, not
                 // the dealer mirror or activity log (which can contain cancellations).
@@ -370,7 +391,18 @@ exports.render_dealers_list = async (req, res, next) => {
                 upcomingCount: upcoming.length, pastCount: past.length, missingEmail: !email
             });
         }
-        const dealersList = await Dealer.find(scope);
+        let dealersList = await Dealer.find(scope);
+        if (canViewHistory) {
+            // One projected query across Steve's shows, rather than a query for each dealer.
+            const shows = await Show.find({ posted_by: { $in: owners } })
+                .select('date dealer_rsvp_list.email').lean();
+            const counts = bookingCountsByEmail(shows, bookingHistoryToday());
+            dealersList = dealersList.map(dealer => {
+                const email = typeof dealer.email === 'string' ? dealer.email.trim().toLowerCase() : '';
+                const totals = counts.get(email) || { upcomingCount: 0, pastCount: 0 };
+                return Object.assign(dealer.toObject(), totals);
+            });
+        }
         return res.render('dealers-list', { name, image, dealersList, canViewHistory, messageSent: req.flash('messageSent') });
     } catch (err) { return next(err); }
 };
