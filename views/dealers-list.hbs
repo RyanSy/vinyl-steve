@@ -1,5 +1,48 @@
 {{>navbar}}
 
+{{#if dealerHistory}}
+<div class="container py-4">
+    <a href="/admin/dealers-list" class="btn btn-outline-light btn-sm mb-3">← Back to dealers</a>
+    <h1>{{dealerName}}</h1>
+    {{#if companyName}}<p>{{companyName}}</p>{{/if}}
+    <p class="lead">Booking history</p>
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <a href="#upcoming" class="btn btn-primary">Upcoming shows ({{upcomingCount}})</a>
+        <a href="#past" class="btn btn-outline-light">Past shows ({{pastCount}})</a>
+    </div>
+    <p class="small">Confirmed reservations in your retained show records. Cancellations and waiting lists are excluded; past bookings do not confirm attendance.</p>
+    {{#if missingEmail}}<p role="status">This dealer has no email address on file, so their reservations cannot be matched reliably.</p>{{/if}}
+    <section id="upcoming" class="mb-5">
+        <h2>Upcoming shows ({{upcomingCount}})</h2>
+        <div class="list-group">
+            {{#each upcoming}}
+            <a href="/admin/rsvp-list/{{id}}" class="list-group-item list-group-item-action">
+                <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+                    <strong>{{displayDate}} · {{name}}</strong>
+                    <span>{{tableCount}} table(s)</span>
+                </div>
+                <div>{{location}}{{#if venue}} · {{venue}}{{/if}}</div>
+            </a>
+            {{else}}<p class="my-3">No upcoming reservations found.</p>{{/each}}
+        </div>
+    </section>
+    <section id="past" class="mb-4">
+        <h2>Past shows ({{pastCount}})</h2>
+        <div class="list-group">
+            {{#each past}}
+            <a href="/admin/rsvp-list/{{id}}" class="list-group-item list-group-item-action">
+                <div class="d-flex flex-wrap align-items-baseline justify-content-between gap-2">
+                    <strong>{{displayDate}} · {{name}}</strong>
+                    <span>{{tableCount}} table(s)</span>
+                </div>
+                <div>{{location}}{{#if venue}} · {{venue}}{{/if}}</div>
+            </a>
+            {{else}}<p class="my-3">No past reservations found.</p>{{/each}}
+        </div>
+    </section>
+</div>
+{{else}}
+
 <div class="container-fluid p-3">
     <div class="text-center">
         <h1>Dealers List</h1>
@@ -29,7 +72,11 @@
     <div id="dealerList" class="container">
     {{#each dealersList}}
         <p class="border-bottom">
-            Name: {{#if this.name}} {{this.name}} <br>{{else}} {{this.first_name}} {{this.last_name}}<br>
+            {{#if @root.canViewHistory}}
+            Name: <a href="/admin/dealers-list?dealer={{this._id}}" class="fw-bold">{{#if this.name}}{{this.name}}{{else}}{{this.first_name}} {{this.last_name}}{{/if}}</a><br>
+            <a href="/admin/dealers-list?dealer={{this._id}}">View booking history</a><br>
+            {{else}}
+            Name: {{#if this.name}} {{this.name}} <br>{{else}} {{this.first_name}} {{this.last_name}}<br>{{/if}}
             {{/if}}
             Company Name: {{this.company_name}} <br>
             Address: {{this.address}} <br>
@@ -126,5 +173,7 @@
 </div>
 
 <script src="../js/filterByName.js"></script>
+
+{{/if}}
 
 {{> footer}}
