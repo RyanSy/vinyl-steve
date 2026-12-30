@@ -53,6 +53,64 @@ exports.setAvailability = async (req, res, next) => {
     } catch (err) { return next(err); }
 };
 
+// Mark an existing reservation paid without initiating any payment.
+// An admin must explicitly confirm this action from their own show's RSVP list.
+exports.markPaid = async (req, res, next) => {
+    const owners = dashboardOwners(req.oidc.user.email);
+    const { id, rsvp_id: key, csrf, expected_rent, expected_tables } = req.body || {};
+    const validId = value => typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
+    if (!owners.length || typeof csrf !== 'string' || !csrf ||
+        csrf !== req.session?.manualPaymentToken) return res.sendStatus(403);
+    if (!validId(id) || !validId(key) || typeof expected_rent !== 'string' ||
+        typeof expected_tables !== 'string') return res.sendStatus(400);
+    const PaymentEvent = require('../models/paymentEvent');
+    const conflict = 'Reservation changed or could not be matched. Reopen the list and check the payment status.';
+    try {
+        await PaymentEvent.init();
+        const result = await Show.db.transaction(async session => {
+            const show = await Show.findOne({ _id: id, posted_by: { $in: owners } }).session(session).lean();
+            if (!show) return 'forbidden';
+            const row = show.dealer_rsvp_list.find(r => String(r._id) === key);
+            if (!row) return 'conflict';
+            // Repeat submissions (including a concurrent online payment) are no-ops.
+            if (row.paid) return 'already';
+            if (String(row.rent_due ?? '') !== expected_rent ||
+                String(row.number_of_tables ?? '') !== expected_tables) return 'conflict';
+            // Some dealers were added by the admin and have no portal booking.
+            // If a matching portal booking exists, keep both paid flags in sync.
+            const dealer = row.email ? await Dealer.findOne({ email: row.email }).session(session).lean() : null;
+            const copies = dealer?.shows.filter(s => s.id === id) || [];
+            if (copies.length > 1 || copies.some(s => s.paid)) return 'conflict';
+            const copy = copies[0];
+            if (copy && (copy.rent_due !== row.rent_due || copy.number_of_tables !== row.number_of_tables))
+                return 'conflict';
+            const saved = await Show.updateOne({ _id: id, posted_by: { $in: owners },
+                dealer_rsvp_list: { $elemMatch: { _id: row._id, paid: { $ne: true } } }
+            }, { $set: { 'dealer_rsvp_list.$.paid': true } }, { session });
+            if (saved.modifiedCount !== 1) throw new Error('Manual payment reservation changed');
+            if (copy) {
+                const mirrored = await Dealer.updateOne({ _id: dealer._id,
+                    shows: { $elemMatch: { _id: copy._id, id, paid: { $ne: true } } }
+                }, { $set: { 'shows.$.paid': true } }, { session });
+                if (mirrored.modifiedCount !== 1) throw new Error('Manual payment dealer copy changed');
+            }
+            // Transaction ensures a PAID entry only exists for a committed change.
+            await PaymentEvent.create([{
+                reservation: String(row._id), name: row.name, email: row.email,
+                show: show.name, date: show.date, posted_by: show.posted_by,
+                method: 'Manual', rent_due: Number.isFinite(row.rent_due) ? row.rent_due : undefined,
+                paidAt: new Date()
+            }], { session });
+            return 'marked';
+        });
+        if (result === 'forbidden') return res.sendStatus(403);
+        if (result === 'conflict') return res.status(409).send(conflict);
+        req.flash('rsvpUpdated', result === 'already' ? 'This reservation was already paid.' :
+            'Dealer marked paid. The confirmation was added to Recent activity.');
+        return res.redirect('/admin/rsvp-list/' + id);
+    } catch (err) { return next(err); }
+};
+
 // render admin dashboard
 exports.render_admin_dashboard = async (req, res, next) => {
     try {
@@ -113,6 +171,10 @@ exports.render_rsvp_list = async (req, res) => {
             if (show.length === 0) {
                 res.send('none found');
             } else {
+                const canMarkPaid = dashboardOwners(email).includes(show[0].posted_by);
+                if (canMarkPaid && !req.session.manualPaymentToken) {
+                    req.session.manualPaymentToken = require('node:crypto').randomBytes(32).toString('hex');
+                }
                 const showObject = helper_functions.createShowObject(show[0]);
                 const showId = req.params.id;
                 const showName = showObject.name;
@@ -144,6 +206,7 @@ exports.render_rsvp_list = async (req, res) => {
                     showName: showName,
                     showDate: showDate,
                     dealerRsvpList: dealerRsvpList,
+                    manualPaymentToken: canMarkPaid ? req.session.manualPaymentToken : null,
                     waitingList: waitingList,
                     numberOfTablesForRent: numberOfTablesForRent,
                     maxTablesPerDealer: maxTablesPerDealer,
