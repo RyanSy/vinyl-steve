@@ -308,46 +308,72 @@ exports.delete_discount = async (req, res) => {
     res.redirect(`/admin/rsvp-list/${id}`);
 };
 
-// render dealers list
-exports.render_dealers_list =  async (req, res) => {
-    const name = req.oidc.user.name || '';
-    // *** TODO *** find fallbak image
-    const image = req.oidc.user.picture || '';
-    const email = req.oidc.user.email || '';
-    
-    let dealersList;
-
-    if (email == 'exilecds@optonline.net' || email == 'johnbastone@optonline.net' || email == 'recordshowmania@gmail.com') {
-        await Dealer.find({dealer_list_john: true})
-            .then((dealers) => {
-                dealersList = dealers;
-            })
-            .catch((err) => {
-                console.log(err);
-                res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-            });
-    } else {
-        // Keep list opt-outs out of both the directory and its Email All Dealers form.
+// render dealers list or one dealer's reservation history
+exports.render_dealers_list = async (req, res, next) => {
+    try {
+        const name = req.oidc.user.name || '';
+        const image = req.oidc.user.picture || '';
+        const owners = dashboardOwners(req.oidc.user.email || '');
+        if (!owners.length) return res.sendStatus(403);
+        res.set('Cache-Control', 'private, no-store');
+        const canViewHistory = owners.includes('mayfieldmouse');
         const excludedIds = (process.env.STEVE_DEALER_LIST_EXCLUDE_IDS || '')
             .split(',').map(id => id.trim()).filter(id => /^[a-f0-9]{24}$/i.test(id));
-        await Dealer.find({ _id: { $nin: excludedIds } })
-            .then((dealers) => {
-                dealersList = dealers;
-            })
-            .catch((err) => {
-                console.log(err);
-                res.render('error', {userName: req.oidc.user.name, userEmail: req.oidc.user.email});
-            });
-    }
-    
+        const scope = owners.includes('john bastone')
+            ? { dealer_list_john: true }
+            : { _id: { $nin: excludedIds } };
+        if (req.query.dealer !== undefined) {
+            if (!canViewHistory) return res.sendStatus(403);
+            const id = req.query.dealer;
+            if (typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id)) return res.sendStatus(400);
+            const dealer = await Dealer.findOne({ $and: [scope, { _id: id }] })
+                .select('name first_name last_name company_name email').lean();
+            if (!dealer) return res.sendStatus(404);
 
-    res.render('dealers-list', {
-        name: name,
-        image: image,
-        dealersList: dealersList,
-        messageSent: req.flash('messageSent')
-    });
-}
+            const upcoming = [], past = [];
+            const email = typeof dealer.email === 'string' ? dealer.email.trim() : '';
+            const dateParts = new Intl.DateTimeFormat('en-US', {
+                timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+            }).formatToParts(new Date());
+            const part = type => dateParts.find(p => p.type === type).value;
+            const today = [part('year'), part('month'), part('day')].join('-');
+            if (email) {
+                // Use the show's reservation roster as the source of truth, not
+                // the dealer mirror or activity log (which can contain cancellations).
+                const escaped = email.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+                const emailMatch = new RegExp('^' + escaped + '$', 'i');
+                const docs = await Show.find({
+                    posted_by: { $in: owners }, 'dealer_rsvp_list.email': emailMatch
+                }).select('date name city state venue dealer_rsvp_list').lean();
+                for (const show of docs) {
+                    const date = moment(show.date, 'YYYY-MM-DD', true);
+                    if (!date.isValid()) continue;
+                    const bookings = (show.dealer_rsvp_list || []).filter(row =>
+                        typeof row.email === 'string' && row.email.toLowerCase() === email.toLowerCase());
+                    if (!bookings.length) continue;
+                    const tableCount = bookings.reduce((sum, row) => sum +
+                        (Number.isFinite(row.number_of_tables) ? row.number_of_tables : 0), 0);
+                    const record = {
+                        id: String(show._id), date: show.date, displayDate: date.format('ddd, MMM D, YYYY'),
+                        name: show.name, location: [show.city, show.state].filter(Boolean).join(', '),
+                        venue: show.venue, tableCount
+                    };
+                    (show.date >= today ? upcoming : past).push(record);
+                }
+            }
+            upcoming.sort((a,b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+            past.sort((a,b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
+            return res.render('dealers-list', {
+                name, image, dealerHistory: true,
+                dealerName: dealer.name || [dealer.first_name, dealer.last_name].filter(Boolean).join(' ') || 'Dealer',
+                companyName: dealer.company_name, upcoming, past,
+                upcomingCount: upcoming.length, pastCount: past.length, missingEmail: !email
+            });
+        }
+        const dealersList = await Dealer.find(scope);
+        return res.render('dealers-list', { name, image, dealersList, canViewHistory, messageSent: req.flash('messageSent') });
+    } catch (err) { return next(err); }
+};
 
 // edit dealer information
 exports.edit_dealer_information = async (req, res, next) => {
