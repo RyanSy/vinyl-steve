@@ -20,6 +20,9 @@ router.get('/print-view/:id', requiresAuth(), admin_controller.render_rsvp_print
 // add dealer rsvp
 router.post('/add-dealer-rsvp', requiresAuth(), admin_controller.add_dealer_rsvp);
 
+// Confirm table rent paid outside the portal.
+router.post('/mark-paid', requiresAuth(), admin_controller.markPaid);
+
 // update dealer rsvp
 router.post('/update-rsvp', requiresAuth(), rsvp_controller.update_rsvp, admin_controller.render_rsvp_list);
 

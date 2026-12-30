@@ -286,6 +286,19 @@
                     data-bs-target="#editRsvpModal{{this._id}}">Edit</button>
                 <button style="width: 90px" type="button" class="btn btn-danger mx-2 mb-2" data-bs-toggle="modal"
                     data-bs-target="#deleteRsvpModal{{this._id}}">Delete</button>
+                {{#if ../manualPaymentToken}}
+                    {{#unless this.paid}}
+                        <form class="w-auto px-2" action="/admin/mark-paid" method="post"
+                            onsubmit="return confirm('Confirm this dealer has paid their table rent in full? This records the payment without charging the dealer.');">
+                            <input type="hidden" name="id" value="{{../showId}}">
+                            <input type="hidden" name="rsvp_id" value="{{this._id}}">
+                            <input type="hidden" name="csrf" value="{{../manualPaymentToken}}">
+                            <input type="hidden" name="expected_rent" value="{{this.rent_due}}">
+                            <input type="hidden" name="expected_tables" value="{{this.number_of_tables}}">
+                            <button type="submit" class="btn btn-success mb-2">Mark paid</button>
+                        </form>
+                    {{/unless}}
+                {{/if}}
             </div>
 
             <hr>
