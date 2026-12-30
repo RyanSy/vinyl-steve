@@ -1,5 +1,8 @@
 const Show = require('../models/show');
 const Dealer = require('../models/dealer');
+const PaymentEvent = require('../models/paymentEvent');
+const { rentalCharge, matches } = require('../util/stripePayment');
+const { createHash } = require('node:crypto');
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const mongoose = require('mongoose');
 const nodemailer = require('nodemailer');
@@ -14,105 +17,119 @@ const transporter = nodemailer.createTransport({
 });
 
 
-// create stripe checkout session
+// Resolve the authenticated dealer's current reservation and its mirror.
+async function stripeBooking(email, showId) {
+  ensure(typeof email === 'string' && email && typeof showId === 'string' && /^[a-f0-9]{24}$/.test(showId));
+  const show = await Show.findById(showId).lean();
+  const rows = show?.dealer_rsvp_list.filter(row => row.email === email) || [];
+  ensure(rows.length === 1 && rows[0]._id && Number.isFinite(rows[0].rent_due) && rows[0].rent_due > 0);
+  const dealer = await Dealer.findOne({ email }).lean();
+  const mirrors = dealer?.shows.filter(row => row.id === showId) || [];
+  ensure(mirrors.length === 1 && mirrors[0].rent_due === rows[0].rent_due && !!mirrors[0].paid === !!rows[0].paid);
+  return { email, showId, show, row: rows[0], mirror: mirrors[0] };
+}
+
+// Create Stripe checkout using the current rent and an exact reservation ID.
 exports.create_checkout_session = async (req, res) => {
   const name = req.session.name;
-  const email = req.session.email;
+  const email = req.oidc.user.email;
   const id = req.body.id;
   try {
+    const b = await stripeBooking(email, id);
+    ensure(!b.row.paid);
     const session = await stripe.checkout.sessions.create({
       line_items: [{
         price_data: {
           currency: 'usd',
           product_data: {
-            name: `${req.body.name} - Table Rent (includes 3.5% convenience fee)`,
+            name: `${b.show.name} - Table Rent (includes 3.5% convenience fee)`,
           },
-          unit_amount: Math.round(req.body.rent_due * 100 * 1.035),
+          unit_amount: rentalCharge(b.row.rent_due),
         },
         quantity: 1,
       }],
-      // use metadata when implementing checkout session completed webhook
-      metadata: {
-        email: email,
-        id: id,
-      },
+      metadata: { email, id, rsvp: String(b.row._id) },
       mode: 'payment',
-      success_url: `${process.env.AUTH0_BASE_URL}/payment-confirmation/${email}/${id}`,
+      success_url: `${process.env.AUTH0_BASE_URL}/payment-confirmation/${encodeURIComponent(email)}/${id}?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${process.env.AUTH0_BASE_URL}/payment-unsuccessful`
     });
-  
     res.redirect(303, session.url);
-  } catch(e) {
-      console.log(e);
-      res.render('error', {
-        userName: name,
-        userEmail: email
-      });
-  } 
+  } catch (err) {
+    console.warn('Stripe checkout unavailable', err?.code);
+    res.render('error', { userName: name, userEmail: email });
+  }
+};
+
+// For a checkout created before this release, the old return URL does not
+// contain the session id. Only accept a unique matching completed session
+// in the recent checkout history, created after this reservation.
+async function confirmedStripeSession(req, b) {
+  if (typeof req.query.session_id === 'string' && req.query.session_id.startsWith('cs_')) {
+    const session = await stripe.checkout.sessions.retrieve(req.query.session_id);
+    ensure(matches(session, b));
+    return session;
+  }
+  ensure(req.query.session_id === undefined);
+  const created = Math.max(Math.floor(Date.now() / 1000) - 172800,
+    b.row._id.getTimestamp().getTime() / 1000);
+  let found;
+  for await (const session of stripe.checkout.sessions.list({ created: { gte: created }, status: 'complete', limit: 100 })) {
+    if (!matches(session, b)) continue;
+    ensure(!found);
+    found = session;
+  }
+  ensure(found);
+  return found;
 }
 
-// update payment status in db
+// Record the transition to PAID in the same transaction as both RSVP copies.
+// A retry or a refreshed confirmation page cannot create another event.
 exports.payment_conformation = async (req, res) => {
   const id = req.params.id;
-  const dealerEmail = req.params.email;
-  const objectId = new mongoose.Types.ObjectId(id);
-  let showName;
-  let showDate;
-  let dealerName;
-  let rentDue;
-  let totalAmountPaid;
-
-  // update show
-  await Show.findOneAndUpdate(
-    { _id: objectId },
-    { $set: { ['dealer_rsvp_list.$[el].paid']: true } },
-    {
-      arrayFilters: [{ 'el.email': dealerEmail }], 
-      new: true
+  const email = req.oidc.user.email;
+  try {
+    ensure(email === req.params.email);
+    const b = await stripeBooking(email, id);
+    if (b.row.paid) return res.render('payment-confirmation');
+    const receipt = await confirmedStripeSession(req, b);
+    const eventId = new mongoose.Types.ObjectId(createHash('sha256').update('stripe:' + receipt.id).digest('hex').slice(0, 24));
+    await PaymentEvent.init();
+    const changed = await Show.db.transaction(async session => {
+      const existing = await PaymentEvent.findById(eventId).session(session).lean();
+      if (existing) {
+        ensure(existing.reservation === String(b.row._id));
+        return false;
+      }
+      const show = await Show.updateOne({
+        _id: id, posted_by: b.show.posted_by,
+        dealer_rsvp_list: { $elemMatch: { _id: b.row._id, email, rent_due: b.row.rent_due, paid: { $ne: true } } }
+      }, { $set: { 'dealer_rsvp_list.$.paid': true } }, { session });
+      ensure(show.modifiedCount === 1);
+      const dealer = await Dealer.updateOne({
+        email, shows: { $elemMatch: { _id: b.mirror._id, id, rent_due: b.row.rent_due, paid: { $ne: true } } }
+      }, { $set: { 'shows.$.paid': true } }, { session });
+      ensure(dealer.modifiedCount === 1);
+      await PaymentEvent.create([{
+        _id: eventId, reservation: String(b.row._id), provider_id: receipt.id,
+        name: b.row.name, email, show: b.show.name, date: b.show.date,
+        posted_by: b.show.posted_by, method: 'Stripe', rent_due: b.row.rent_due, paidAt: new Date()
+      }], { session });
+      return true;
+    });
+    if (changed) {
+      const total = (receipt.amount_total / 100).toFixed(2);
+      await transporter.sendMail({
+        from: '"Vinyl Steve" <info@vinylsteve.com>', to: 'recordriots@gmail.com',
+        subject: `Table rent payment from ${b.row.name} for ${b.show.name} on ${b.show.date}`,
+        text: `${b.row.name} has paid $${total} (including the card fee) for ${b.show.name} on ${b.show.date}.`
+      }).catch(() => console.warn('Stripe payment notification failed', id));
     }
-  )
-  .then(show => {
-    console.log('show updated successfully:', show);
-    showName = show.name;
-    showDate = show.date;
-    const dealerRsvpList = show.dealer_rsvp_list;    
-    const dealer = dealerRsvpList.find(({ email }) => email === dealerEmail);
-    dealerName = dealer.name;
-    rentDue = dealer.rent_due;
-    totalAmountPaid = rentDue + 5;
-  })
-  .catch((err) => {
-    console.log(err);
-    res.render('error', { userName: req.oidc.user.name, userEmail: req.oidc.user.email });
-  });
-  
-  // update dealer
-  await Dealer.findOneAndUpdate(
-    { email: dealerEmail },
-    { $set: { ['shows.$[el].paid']: true } },
-    { arrayFilters: [{ 'el.id': id }],
-      new: true
-    }
-  )
-  // .then(dealer => {
-  //   // console.log('dealer updated successfully:', dealer);
-  // })
-  .catch((err) => {
-    console.log(err);
-    res.render('error', { userName: req.oidc.user.name, userEmail: req.oidc.user.email });
-  });
-
-  // send payment confirmation email to Steve
-  await transporter.sendMail({
-    from: '"Vinyl Steve" <info@vinylsteve.com>', // sender address
-    to: 'recordriots@gmail.com', // recipient
-    subject: `Table rent payment from ${dealerName} for ${showName} on ${showDate}`, // subject line
-    text: `${dealerName} has paid $${totalAmountPaid} for ${showName} on ${showDate}.`, // plain text body
-    html: `<p>${dealerName} has paid $${totalAmountPaid} ($${rentDue} + $5 fee) for "${showName}" on ${showDate}.<p>`
-  });
-  
-  res.render('payment-confirmation');
-}
+    return res.render('payment-confirmation');
+  } catch (err) {
+    console.warn('Stripe payment confirmation pending', id, err?.code);
+    return res.status(409).send('Payment could not be confirmed. Please do not pay again. Check My RSVPs or contact Record Riots for help.');
+  }
+};
 
 // PayPal Checkout (including eligible US Venmo buyers). Only the public ID goes to the view.
 const { PAYPAL_CLIENT_ID: clientId, PAYPAL_CLIENT_SECRET: secret, PAYPAL_WEBHOOK_ID: hook } = process.env;
@@ -276,3 +293,4 @@ exports.paypalWebhook = async (req,res) => {
     res.sendStatus(204);
   } catch { console.warn('PayPal reconciliation pending',id); res.sendStatus(503); }
 };
+

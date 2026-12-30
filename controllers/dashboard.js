@@ -93,13 +93,15 @@ exports.activity = async (owners, cursor) => {
             const when = new Date(Number(match[2]));
             filter.$or = [{ [key]: { [op]: when } }, { [key]: when, _id: { [op]: match[3] } }];
         }
-        const rows = await model.find(filter).select('name email show date ' + key + (label ? '' : ' action'))
+        const rows = await model.find(filter).select('name email show date ' + key + (label === 'PAID' ? ' method rent_due' : label ? '' : ' action'))
             .sort({ [key]: direction, _id: direction }).limit(pageSize + 1).maxTimeMS(2500).lean();
         return rows.map(row => ({
             show: row.show, date: row.date, when: row[key], id: String(row._id),
             dealer: row.name?.trim() || 'Name not recorded',
             dealerEmail: canViewHistory ? row.email : undefined,
-            label: label || (row.action === 'joined' ? 'Joined waiting list' : 'Left waiting list')
+            label: label || (row.action === 'joined' ? 'Joined waiting list' : 'Left waiting list'),
+            isPayment: label === 'PAID',
+            paymentDetail: label === 'PAID' ? paymentDetail(row.rent_due, row.method) : undefined
         }));
     };
     const readSignups = async () => {
@@ -133,10 +135,47 @@ exports.activity = async (owners, cursor) => {
             label: 'New dealer signup'
         }));
     };
+    function paymentDetail(rent, method) {
+        return [Number.isFinite(rent) ? money(cents(rent)) + ' table rent' : '', method]
+            .filter(Boolean).join(' · ');
+    }
+
+    // Existing successful PayPal/Venmo checkouts have receipt timestamps.
+    // PayPal booking and reconciliation both restrict receipts to Steve's
+    // shows; never expose those receipts to another organizer's dashboard.
+    const readWalletPayments = async () => {
+        if (!owners.includes('mayfieldmouse')) return [];
+        const Show = require('../models/show');
+        const filter = {
+            paidAt: { $type: 'date' }, capture: { $type: 'string', $ne: '' },
+            rsvp: { $regex: '^[0-9a-f]{24}$' }
+        };
+        if (match) {
+            const when = new Date(Number(match[2]));
+            filter.$or = [{ paidAt: { [op]: when } }, { paidAt: when, rsvp: { [op]: match[3] } }];
+        }
+        const receipts = await Show.db.collection('paypal_orders').find(filter, {
+            projection: { name: 1, email: 1, title: 1, paidAt: 1, rsvp: 1, rent: 1, method: 1 },
+            maxTimeMS: 2500
+        }).sort({ paidAt: direction, rsvp: direction }).limit(pageSize + 1).toArray();
+        return receipts.map(row => {
+            const title = typeof row.title === 'string' ? row.title : '';
+            const parts = /^(.*) (\d{4}-\d{2}-\d{2})$/.exec(title);
+            return {
+                show: parts ? parts[1] : title || 'Record Riot',
+                date: parts ? parts[2] : '', when: row.paidAt, id: row.rsvp,
+                dealer: row.name?.trim() || 'Name not recorded', dealerEmail: row.email,
+                label: 'PAID', isPayment: true,
+                paymentDetail: paymentDetail(row.rent, row.method === 'Venmo' ? 'Venmo' : 'PayPal')
+            };
+        });
+    };
     const groups = await Promise.all([
         read(require('../models/rsvp'), 'createdAt', 'Reservation'),
         read(require('../models/cancellation'), 'canceledOn', 'Cancellation'),
         read(require('../models/waitlistEvent'), 'eventAt'),
+        read(require('../models/paymentEvent'), 'paidAt', 'PAID'),
+        readWalletPayments(),
         readSignups()
     ]);
     const rows = groups.flat().sort((a,b) => direction * (a.when - b.when || a.id.localeCompare(b.id)));
@@ -164,3 +203,4 @@ exports.activity = async (owners, cursor) => {
         newer: activity.length && (newer ? more : match) ? 'newer-' + token(activity[0]) : null
     };
 };
+
