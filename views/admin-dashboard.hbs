@@ -120,7 +120,7 @@
 <section class="listbox" id="activity"><h2>Recent activity</h2>
 {{#if browsing}}<div class="intro"><a href="/admin#activity">Back to latest</a>
 {{#if newer}} · <a href="/admin?activity={{newer}}#activity">Newer activity ↑</a>{{/if}}</div>{{/if}}
-{{#each activity}}<article><small>{{day}}</small><br><strong>{{label}} · {{#if dealerId}}<a href="/admin/dealers-list?dealer={{dealerId}}">{{dealer}}</a>{{else}}{{dealer}}{{/if}}</strong><span>{{show}} · {{date}}</span></article>
+{{#each activity}}<article><small>{{day}}</small><br><strong>{{#if isPayment}}<b class="good">{{label}}</b>{{else}}{{label}}{{/if}} · {{#if dealerId}}<a href="/admin/dealers-list?dealer={{dealerId}}">{{dealer}}</a>{{else}}{{dealer}}{{/if}}</strong><span>{{show}}{{#if date}} · {{date}}{{/if}}</span>{{#if paymentDetail}}<span>{{paymentDetail}}</span>{{/if}}</article>
 {{else}}<article>{{#if activityUnavailable}}Activity temporarily unavailable.{{else}}No activity found.{{/if}}</article>{{/each}}
 {{#if older}}<div class="intro"><a class="button wide" href="/admin?activity={{older}}#activity">Older activity ↓</a></div>{{/if}}
 </section>
@@ -144,3 +144,4 @@
 <script src="/table-editor.js" defer></script>
 {{> footer}}
 <script src="/dashboard-filter.js" defer></script>
+
