@@ -51,6 +51,10 @@
             <!-- Email All Dealers Button trigger modal -->
             <button type="button" class="btn btn-primary" data-bs-toggle="modal"
                 data-bs-target="#emailAllDealersModal">Email All Dealers</button>
+            {{#if canViewHistory}}
+            <button type="button" class="btn btn-outline-light ms-2" id="emailPastOnlyButton" data-bs-toggle="modal"
+                data-bs-target="#emailPastOnlyModal">Email past dealers with no future bookings</button>
+            {{/if}}
         </p>
         <br>
         <div class="d-flex justify-content-center">
@@ -187,6 +191,88 @@
         </div>
     </div>
 </div>
+
+{{#if canViewHistory}}
+<div class="modal fade" id="emailPastOnlyModal" tabindex="-1" aria-labelledby="emailPastOnlyTitle" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content bg-secondary text-white">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="emailPastOnlyTitle">Email past dealers with no future bookings</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="emailPastOnlyForm">
+                <div class="modal-body">
+                    <p>Recipients: <strong id="emailPastOnlyCount">Checking…</strong></p>
+                    <p class="small">Only dealers on your side with at least one confirmed past booking and no confirmed upcoming bookings. The name search does not limit this audience. Duplicate and invalid email addresses are excluded.</p>
+                    <label for="emailPastOnlySubject" class="form-label">Subject:</label>
+                    <input id="emailPastOnlySubject" class="form-control mb-3" required maxlength="200">
+                    <label for="emailPastOnlyMessage" class="form-label">Message:</label>
+                    <textarea id="emailPastOnlyMessage" class="form-control" rows="8" required maxlength="30000"></textarea>
+                    <p id="emailPastOnlyStatus" role="status" class="mt-3 mb-0"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-dark" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-primary" id="emailPastOnlySend" disabled>Send email</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    const modal = document.getElementById('emailPastOnlyModal');
+    const form = document.getElementById('emailPastOnlyForm');
+    const send = document.getElementById('emailPastOnlySend');
+    const countLabel = document.getElementById('emailPastOnlyCount');
+    const status = document.getElementById('emailPastOnlyStatus');
+    let fingerprint = '', count = 0, sending = false;
+    async function request(payload) {
+        const response = await fetch('/admin/email-all-dealers_from_dealers_list', {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-VinylSteve': 'past-only-email'},
+            body: JSON.stringify(Object.assign({audience: 'past-only'}, payload))
+        });
+        return { ok: response.ok, status: response.status, data: await response.json() };
+    }
+    function updateAudience(data) {
+        count = data.count;
+        fingerprint = data.fingerprint;
+        countLabel.textContent = count + ' unique email addresses';
+        send.textContent = 'Send to ' + count + ' dealers';
+        send.disabled = !count;
+    }
+    modal.addEventListener('show.bs.modal', async function () {
+        if (sending) return;
+        send.disabled = true; countLabel.textContent = 'Checking…'; status.textContent = '';
+        fingerprint = ''; count = 0;
+        try {
+            const result = await request({operation: 'preview'});
+            if (!result.ok) throw new Error(result.data.message);
+            updateAudience(result.data);
+        } catch (err) { countLabel.textContent = 'Unavailable'; status.textContent = 'Could not load the audience. Close and try again.'; }
+    });
+    modal.addEventListener('hide.bs.modal', function (event) { if (sending) event.preventDefault(); });
+    form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        if (!count || !fingerprint || sending || send.disabled) return;
+        const subject = document.getElementById('emailPastOnlySubject').value;
+        const message = document.getElementById('emailPastOnlyMessage').value;
+        if (!subject.trim() || !message.trim()) { status.textContent = 'Enter a subject and message.'; return; }
+        if (!window.confirm('Send this email to ' + count + ' eligible dealers?')) return;
+        sending = true; send.disabled = true; status.textContent = 'Sending…';
+        try {
+            const result = await request({operation: 'send', fingerprint, subject, message});
+            status.textContent = result.data.message || 'Could not confirm sending. Check Brevo logs before retrying.';
+            if (result.status === 409 && result.data.fingerprint) updateAudience(result.data);
+            else { fingerprint = ''; count = 0; }
+        } catch (err) {
+            status.textContent = 'Send outcome unknown. Check Brevo logs before retrying.';
+            fingerprint = ''; count = 0;
+        } finally { sending = false; }
+    });
+}());
+</script>
+{{/if}}
 
 <script src="../js/filterByName.js"></script>
 {{#if canViewHistory}}
