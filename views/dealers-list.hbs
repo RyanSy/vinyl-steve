@@ -59,6 +59,16 @@
                     placeholder="Search dealers...">
             </div>
         </div>
+        {{#if canViewHistory}}
+        <div class="d-flex justify-content-center align-items-center gap-2 mt-3">
+            <label for="bookingSort" class="form-label mb-0">Sort dealers:</label>
+            <select id="bookingSort" class="form-select w-auto">
+                <option value="default">Default order</option>
+                <option value="past">Most past bookings</option>
+                <option value="future">Most future bookings</option>
+            </select>
+        </div>
+        {{/if}}
     </div>
     <br>
     {{#if messageSent}}
@@ -71,7 +81,7 @@
 
     <div id="dealerList" class="container">
     {{#each dealersList}}
-        <p class="border-bottom">
+        <p class="border-bottom"{{#if @root.canViewHistory}} data-past-count="{{this.pastCount}}" data-future-count="{{this.upcomingCount}}"{{/if}}>
             {{#if @root.canViewHistory}}
             Name: <a href="/admin/dealers-list?dealer={{this._id}}" class="fw-bold">{{#if this.name}}{{this.name}}{{else}}{{this.first_name}} {{this.last_name}}{{/if}}</a>
             <span class="ms-2 text-nowrap">Past: <strong>{{this.pastCount}}</strong> &middot; Future: <strong>{{this.upcomingCount}}</strong></span><br>
@@ -174,6 +184,25 @@
 </div>
 
 <script src="../js/filterByName.js"></script>
+{{#if canViewHistory}}
+<script>
+(function () {
+    const list = document.getElementById('dealerList');
+    const select = document.getElementById('bookingSort');
+    const originalRows = Array.from(list.querySelectorAll(':scope > p.border-bottom'));
+    select.addEventListener('change', function () {
+        const rows = originalRows.slice();
+        const key = select.value === 'past' ? 'pastCount' :
+            select.value === 'future' ? 'futureCount' : null;
+        if (key) rows.sort((a, b) => Number(b.dataset[key]) - Number(a.dataset[key]));
+        // Move existing rows (including their search visibility), not their email dialogs.
+        const fragment = document.createDocumentFragment();
+        rows.forEach(row => fragment.appendChild(row));
+        list.prepend(fragment);
+    });
+}());
+</script>
+{{/if}}
 
 {{/if}}
 
