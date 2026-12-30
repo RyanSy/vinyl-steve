@@ -334,6 +334,29 @@ function bookingHistoryToday() {
     return [part('year'), part('month'), part('day')].join('-');
 }
 
+// Recompute the same Steve-side audience for the email preview and actual send.
+exports.pastOnlyEmailAudience = async function (adminEmail) {
+    const owners = dashboardOwners(adminEmail || '');
+    if (!owners.includes('mayfieldmouse')) return null;
+    const excludedIds = (process.env.STEVE_DEALER_LIST_EXCLUDE_IDS || '')
+        .split(',').map(id => id.trim()).filter(id => /^[a-f0-9]{24}$/i.test(id));
+    const [dealers, shows] = await Promise.all([
+        Dealer.find({ _id: { $nin: excludedIds } }).select('email').lean(),
+        Show.find({ posted_by: { $in: owners } }).select('date dealer_rsvp_list.email').lean()
+    ]);
+    const counts = bookingCountsByEmail(shows, bookingHistoryToday());
+    const recipients = new Set();
+    for (const dealer of dealers) {
+        const email = typeof dealer.email === 'string' ? dealer.email.trim().toLowerCase() : '';
+        const totals = counts.get(email);
+        if (totals && totals.pastCount > 0 && totals.upcomingCount === 0 &&
+            /^[a-z0-9.!#$%&'*+\/=?^_~{|}-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(email)) {
+            recipients.add(email);
+        }
+    }
+    return Array.from(recipients).sort();
+};
+
 // render dealers list or one dealer's reservation history
 exports.render_dealers_list = async (req, res, next) => {
     try {
