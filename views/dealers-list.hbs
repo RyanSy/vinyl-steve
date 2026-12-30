@@ -73,7 +73,8 @@
     {{#each dealersList}}
         <p class="border-bottom">
             {{#if @root.canViewHistory}}
-            Name: <a href="/admin/dealers-list?dealer={{this._id}}" class="fw-bold">{{#if this.name}}{{this.name}}{{else}}{{this.first_name}} {{this.last_name}}{{/if}}</a><br>
+            Name: <a href="/admin/dealers-list?dealer={{this._id}}" class="fw-bold">{{#if this.name}}{{this.name}}{{else}}{{this.first_name}} {{this.last_name}}{{/if}}</a>
+            <span class="ms-2 text-nowrap">Past: <strong>{{this.pastCount}}</strong> &middot; Future: <strong>{{this.upcomingCount}}</strong></span><br>
             <a href="/admin/dealers-list?dealer={{this._id}}">View booking history</a><br>
             {{else}}
             Name: {{#if this.name}} {{this.name}} <br>{{else}} {{this.first_name}} {{this.last_name}}<br>{{/if}}
