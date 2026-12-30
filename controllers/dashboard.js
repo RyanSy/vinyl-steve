@@ -82,7 +82,7 @@ exports.activity = async (owners, cursor) => {
         // timestamp, so historical signups can be shown without a data migration.
         const pipeline = [
             { $match: scope },
-            { $project: { name: 1, first_name: 1, last_name: 1, when: { $toDate: '$_id' } } }
+            { $project: { name: 1, first_name: 1, last_name: 1, city: 1, state: 1, when: { $toDate: '$_id' } } }
         ];
         if (match) {
             const when = new Date(Number(match[2]));
@@ -94,7 +94,9 @@ exports.activity = async (owners, cursor) => {
         pipeline.push({ $sort: { when: direction, _id: direction } }, { $limit: pageSize + 1 });
         const signups = await Dealer.aggregate(pipeline).option({ maxTimeMS: 2500 });
         return signups.map(row => ({
-            show: 'VinylSteve', date: 'Dealer list',
+            show: 'VinylSteve', date: 'Dealer list · ' + ([row.city, row.state]
+                .map(value => typeof value === 'string' ? value.trim() : '')
+                .filter(Boolean).join(', ') || 'Location not provided'),
             when: row.when, id: String(row._id),
             dealer: row.name?.trim() || [row.first_name, row.last_name].filter(Boolean).join(' ').trim() || 'Name not recorded',
             label: 'New dealer signup'
