@@ -48,9 +48,41 @@ exports.admin = (data,docs) => {
         paidTotal:money(paid),balance:money(due),gross:money(paid+due)};
 };
 
+// Older reservation/cancellation records contain only names; link exact, unique
+// matches, and never use a name fallback when an event has a recorded email.
+function linkActivityDealers(activity, dealers, excludedIds) {
+    const normalize = value => typeof value === 'string'
+        ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+    const byEmail = new Map(), byName = new Map();
+    const add = (index, key, id) => {
+        if (!key) return;
+        if (!index.has(key)) index.set(key, new Set());
+        index.get(key).add(id);
+    };
+    for (const dealer of dealers) {
+        const id = String(dealer._id);
+        add(byEmail, normalize(dealer.email), id);
+        add(byName, normalize(dealer.name), id);
+        add(byName, normalize([dealer.first_name, dealer.last_name].filter(Boolean).join(' ')), id);
+    }
+    for (const row of activity) {
+        if (row.dealerId) continue;
+        const email = normalize(row.dealerEmail);
+        const matches = email ? byEmail.get(email) : byName.get(normalize(row.dealer));
+        if (matches?.size === 1) {
+            const id = matches.values().next().value;
+            if (!excludedIds.has(id)) row.dealerId = id;
+        }
+    }
+}
+
 // Page across organizer-scoped logs and dealer signups with a stable timestamp/id cursor.
 exports.activity = async (owners, cursor) => {
     const pageSize = 25;
+    const canViewHistory = owners.includes('mayfieldmouse');
+    const Dealer = require('../models/dealer');
+    const excludedIds = (process.env.STEVE_DEALER_LIST_EXCLUDE_IDS || '')
+        .split(',').map(id => id.trim()).filter(id => /^[a-f0-9]{24}$/i.test(id));
     const match = typeof cursor === 'string' && /^(older|newer)-(\d{1,13})-([0-9a-f]{24})$/.exec(cursor);
     const newer = match && match[1] === 'newer';
     const direction = newer ? 1 : -1;
@@ -61,20 +93,18 @@ exports.activity = async (owners, cursor) => {
             const when = new Date(Number(match[2]));
             filter.$or = [{ [key]: { [op]: when } }, { [key]: when, _id: { [op]: match[3] } }];
         }
-        const rows = await model.find(filter).select('name show date ' + key + (label ? '' : ' action'))
+        const rows = await model.find(filter).select('name email show date ' + key + (label ? '' : ' action'))
             .sort({ [key]: direction, _id: direction }).limit(pageSize + 1).maxTimeMS(2500).lean();
         return rows.map(row => ({
             show: row.show, date: row.date, when: row[key], id: String(row._id),
             dealer: row.name?.trim() || 'Name not recorded',
+            dealerEmail: canViewHistory ? row.email : undefined,
             label: label || (row.action === 'joined' ? 'Joined waiting list' : 'Left waiting list')
         }));
     };
     const readSignups = async () => {
-        const Dealer = require('../models/dealer');
         const ObjectId = require('mongoose').Types.ObjectId;
         // Match the existing admin dealer directory's visibility and opt-outs.
-        const excludedIds = (process.env.STEVE_DEALER_LIST_EXCLUDE_IDS || '')
-            .split(',').map(id => id.trim()).filter(id => /^[a-f0-9]{24}$/i.test(id));
         const scope = owners.includes('john bastone')
             ? { dealer_list_john: true }
             : { _id: { $nin: excludedIds.map(id => new ObjectId(id)) } };
@@ -99,6 +129,7 @@ exports.activity = async (owners, cursor) => {
                 .filter(Boolean).join(', ') || 'Location not provided'),
             when: row.when, id: String(row._id),
             dealer: row.name?.trim() || [row.first_name, row.last_name].filter(Boolean).join(' ').trim() || 'Name not recorded',
+            dealerId: canViewHistory ? String(row._id) : undefined,
             label: 'New dealer signup'
         }));
     };
@@ -111,6 +142,15 @@ exports.activity = async (owners, cursor) => {
     const rows = groups.flat().sort((a,b) => direction * (a.when - b.when || a.id.localeCompare(b.id)));
     const activity = rows.slice(0, pageSize);
     if (newer) activity.reverse();
+    if (canViewHistory && activity.some(row => !row.dealerId)) {
+        try {
+            // Include excluded accounts in uniqueness checking, then suppress their links.
+            const dealers = await Dealer.find({}).select('name first_name last_name email')
+                .maxTimeMS(2500).lean();
+            linkActivityDealers(activity, dealers, new Set(excludedIds.map(id => id.toLowerCase())));
+        } catch { /* Keep activity visible even if history matching is temporarily unavailable. */ }
+    }
+    for (const row of activity) delete row.dealerEmail;
     const format = new Intl.DateTimeFormat('en-US', {
         timeZone: 'America/New_York', month:'short', day:'numeric', year:'numeric',
         hour:'numeric', minute:'2-digit', timeZoneName:'short'
