@@ -81,6 +81,7 @@ exports.render_admin_dashboard = async (req, res, next) => {
         const dashboard = require('./dashboard');
         if (dashboard.classic(req,res,'admin')) return res.render('admin',dataObject);
         const overview = dashboard.admin(dataObject,shows);
+        overview.canViewHistory = activityOwners.includes('mayfieldmouse');
         try { Object.assign(overview, await dashboard.activity(activityOwners, req.query.activity)); }
         catch { overview.activityUnavailable = true; }
         return res.render('admin-dashboard',overview);
