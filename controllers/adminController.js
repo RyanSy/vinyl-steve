@@ -239,25 +239,120 @@ exports.render_rsvp_list = async (req, res) => {
         });
 };
 
-// Add against current availability, even when this page has been open for a while.
-exports.add_dealer_rsvp = async (req, res, next) => {
-    if (!bookings.isShowAdmin(req)) return res.sendStatus(403);
-    const { id, name, email, notes } = req.body;
-    const count = Number(req.body.number_of_tables);
-    if (!Number.isSafeInteger(count) || count < 1) return res.sendStatus(400);
+// Restrict dealer lookup to the same organizer audience as the dealer list.
+function manualDealerScope(owners) {
+    const excludedIds = (process.env.STEVE_DEALER_LIST_EXCLUDE_IDS || '')
+        .split(',').map(id => id.trim()).filter(id => /^[a-f0-9]{24}$/i.test(id));
+    return owners.includes('john bastone') ? { dealer_list_john: true } : { _id: { $nin: excludedIds } };
+}
+const manualId = v => typeof v === 'string' && /^[a-f0-9]{24}$/i.test(v);
+const manualEmail = v => typeof v === 'string' && v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const regexEscape = v => v.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+const dealerLabel = d => d.name || [d.first_name, d.last_name].filter(Boolean).join(' ');
+
+exports.searchReservationDealers = async (req, res, next) => {
     try {
-        const result = await Show.updateOne(
-            { _id: id, number_of_tables_for_rent: { $gte: count } },
-            { $inc: { number_of_tables_for_rent: -count },
-              $push: { dealer_rsvp_list: { name, email, notes, number_of_tables: count,
-                  rent_due: count * Number(req.body.table_rent) } } }
-        );
-        if (result.modifiedCount) req.flash('dealerAdded', 'Dealer has been added.');
-        else req.flash('notEnoughTables', 'Insufficient tables available.');
+        const owners = dashboardOwners(req.oidc?.user?.email);
+        const id = req.params.id, q = req.query.q;
+        if (!owners.length) return res.sendStatus(403);
+        if (!manualId(id) || typeof q !== 'string' || q.length > 80) return res.sendStatus(400);
+        res.set('Cache-Control', 'private, no-store');
+        const show = await Show.findOne({ _id: id, posted_by: { $in: owners } }).select('_id').lean();
+        if (!show) return res.sendStatus(403);
+        const words = q.trim().split(/\s+/).filter(Boolean);
+        if (q.trim().length < 2 || words.length > 8) return res.json([]);
+        const terms = words.map(word => {
+            const term = new RegExp(regexEscape(word), 'i');
+            return { $or: ['name', 'first_name', 'last_name', 'email', 'company_name'].map(key => ({ [key]: term })) };
+        });
+        const dealers = await Dealer.find({ $and: [manualDealerScope(owners), ...terms] })
+            .select('name first_name last_name email').sort({ name: 1, _id: 1 }).limit(20).lean();
+        return res.json(dealers.filter(d => dealerLabel(d) && manualEmail(d.email))
+            .map(d => ({ id: String(d._id), name: dealerLabel(d), email: d.email })));
+    } catch (err) { return next(err); }
+};
+
+// Reserve inventory and mirror the booking onto the existing dealer's account
+// in one transaction. Keep the old guest entry option for unregistered dealers.
+exports.add_dealer_rsvp = async (req, res, next) => {
+    const owners = dashboardOwners(req.oidc?.user?.email);
+    const { id, dealer_id: dealerId, csrf, name, email, notes = '' } = req.body || {};
+    const count = Number(req.body?.number_of_tables);
+    if (!owners.length || typeof csrf !== 'string' || !csrf || csrf !== req.session?.manualPaymentToken)
+        return res.sendStatus(403);
+    if (!manualId(id) || (dealerId && !manualId(dealerId)) || !Number.isSafeInteger(count) || count < 1 ||
+        typeof notes !== 'string' || notes.length > 200) return res.sendStatus(400);
+    if (!dealerId && (typeof name !== 'string' || !name.trim() || name.trim().length > 50 ||
+        !manualEmail(typeof email === 'string' ? email.trim() : ''))) return res.sendStatus(400);
+    const Rsvp = require('../models/rsvp');
+    try {
+        const result = await Show.db.transaction(async session => {
+            const show = await Show.findOne({ _id: id, posted_by: { $in: owners } }).session(session).lean();
+            if (!show) return 'forbidden';
+            if (show.date < bookingHistoryToday() || !show.rsvp ||
+                !Number.isSafeInteger(show.number_of_tables_for_rent) || show.number_of_tables_for_rent < count ||
+                !Number.isSafeInteger(show.max_tables_per_dealer) || count > show.max_tables_per_dealer ||
+                !Number.isFinite(show.table_rent) || show.table_rent < 0) return 'capacity';
+            const scope = manualDealerScope(owners);
+            let dealer = null;
+            if (dealerId) {
+                dealer = await Dealer.findOne({ $and: [scope, { _id: dealerId }] }).session(session).lean();
+                if (!dealer || !dealerLabel(dealer) || !manualEmail(dealer.email)) return 'unavailable';
+            } else {
+                // Exact email lookup also links accounts when an admin types the email manually.
+                const candidates = await Dealer.find({ email: new RegExp('^' + regexEscape(email.trim()) + '$', 'i') })
+                    .limit(2).session(session).lean();
+                if (candidates.length > 1) return 'unavailable';
+                if (candidates.length === 1) {
+                    dealer = await Dealer.findOne({ $and: [scope, { _id: candidates[0]._id }] }).session(session).lean();
+                    if (!dealer || !dealerLabel(dealer) || !manualEmail(dealer.email)) return 'unavailable';
+                }
+            }
+            const actualName = dealer ? dealerLabel(dealer) : name.trim();
+            const actualEmail = dealer ? dealer.email : email.trim();
+            const emailMatch = new RegExp('^' + regexEscape(actualEmail) + '$', 'i');
+            if (dealer && (await Dealer.find({ email: emailMatch }).limit(2).session(session).lean()).length > 1)
+                return 'unavailable';
+            if (dealer?.shows?.some(s => s.id === id)) return 'duplicate';
+            if (show.dealer_rsvp_list?.some(r => emailMatch.test(r.email || ''))) return 'duplicate';
+            const rent = count * show.table_rent;
+            if (!Number.isFinite(rent)) return 'capacity';
+            const row = { name: actualName, email: actualEmail, notes, number_of_tables: count, paid: false, rent_due: rent };
+            const saved = await Show.updateOne({
+                _id: id, posted_by: { $in: owners }, rsvp: true,
+                number_of_tables_for_rent: { $gte: count }, max_tables_per_dealer: { $gte: count },
+                table_rent: show.table_rent, 'dealer_rsvp_list.email': { $not: emailMatch }
+            }, { $inc: { number_of_tables_for_rent: -count }, $push: { dealer_rsvp_list: row },
+                $pull: { waiting_list: { email: emailMatch } } }, { session });
+            if (saved.modifiedCount !== 1) return 'conflict';
+            if (dealer) {
+                const isJohn = show.posted_by === 'john bastone';
+                const date = moment(show.date, 'YYYY-MM-DD', true);
+                const mirror = { ...row, id, name: show.name, city: show.city, state: show.state,
+                    date: date.format('dddd, MMMM Do, YYYY'), month: date.format('MMM'), day: date.format('D'),
+                    year: date.format('YYYY'), posted_by: show.posted_by, posted_by_steve: !isJohn, posted_by_john: isJohn };
+                delete mirror.email;
+                const mirrored = await Dealer.updateOne({ _id: dealer._id, 'shows.id': { $ne: id } },
+                    { $push: { shows: mirror }, $set: { [isJohn ? 'dealer_list_john' : 'dealer_list_steve']: true } },
+                    { session });
+                if (mirrored.modifiedCount !== 1) throw new Error('Manual RSVP dealer copy changed');
+            }
+            await Rsvp.create([{ name: actualName, show: show.name,
+                date: moment(show.date, 'YYYY-MM-DD', true).format('dddd, MMMM Do, YYYY'),
+                posted_by: show.posted_by, tables_rented: count, rent_due: rent, createdAt: new Date() }], { session });
+            return dealer ? 'linked' : 'guest';
+        });
+        if (result === 'forbidden') return res.sendStatus(403);
+        if (result === 'linked' || result === 'guest')
+            req.flash('dealerAdded', result === 'linked' ? 'Dealer added. Reservation is also visible in My RSVPs.' : 'Unregistered dealer added to the show roster.');
+        else req.flash('notEnoughTables', {
+            duplicate: 'This dealer already has a reservation. Edit the existing RSVP instead.',
+            unavailable: 'Dealer could not be matched uniquely. Search again or check the dealer account.',
+            capacity: 'Not enough available tables, or the show is no longer open for reservations.',
+            conflict: 'Availability changed. Reopen this page and try again.'
+        }[result] || 'Reservation not added.');
         return res.redirect('/admin/rsvp-list/' + id);
-    } catch (err) {
-        return next(err);
-    }
+    } catch (err) { return next(err); }
 };
 
 exports.delete_dealer_rsvp = (req, res, next) => bookings.cancelBooking(req, res, next, true);
@@ -531,3 +626,4 @@ exports.edit_archive_notes = async (req, res, next) => {
 
     next();
 };
+
