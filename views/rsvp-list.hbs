@@ -65,6 +65,7 @@
         <p>Tables Rented: {{tablesRented}}</p>
         <p>
             <a href="/admin/waitinglist/{{showId}}" class="btn btn-warning">Waiting List</a>
+            {{#if manualPaymentToken}}<a href="#manual-add-dealer" class="btn btn-success">Manually Add Dealer</a>{{/if}}
         </p>
         <br>
         <hr>
@@ -132,52 +133,96 @@
         <br>
         <hr>
         {{!-- add dealer --}}
-            <form action="/admin/add-dealer-rsvp" method="post">
-                <h4>Add a dealer:</h4>
-                <br>
+        {{#if manualPaymentToken}}
+        <section class="border rounded p-3 mb-3" id="manual-add-dealer">
+            <h4>Manually Add a Dealer</h4>
             {{#if tablesAvailable}}
-                <input type="hidden" name="id" value="{{showId}}">
-                <input type="hidden" name="number_of_tables_for_rent" value="{{numberOfTablesForRent}}">
-                <input type="hidden" name="table_rent" value="{{tableRent}}">
-
+            <form action="/admin/add-dealer-rsvp" method="post" id="manualAddForm">
+                <input type="hidden" name="id" value="{{showId}}" id="manualShowId">
+                <input type="hidden" name="csrf" value="{{manualPaymentToken}}">
+                <input type="hidden" name="dealer_id" id="manualDealerId">
                 <div class="row">
-                    <label for="dealerName">Name:</label>
-                    <div class="form-group col-md-4 mb-3">
-                        <input type="text" class="form-control" id="dealerName" name="name" required>
+                    <div class="form-group col-lg-6 mb-3">
+                        <label for="dealerName">Dealer name</label>
+                        <input type="text" class="form-control" id="dealerName" name="name" required autocomplete="off" maxlength="80" placeholder="Start typing a dealer's name">
+                        <div class="form-text text-white">Select a matching dealer to automatically fill their email. You can still enter an unregistered dealer manually.</div>
+                        <div id="manualDealerMatches" class="list-group mt-1" aria-label="Matching dealers"></div>
+                        <div id="manualDealerStatus" class="form-text text-white" role="status" aria-live="polite"></div>
                     </div>
-                </div>
-
-                <div class="row">
-                    <label for="dealerEmail">Email:</label>
-                    <div class="form-group col-md-4 mb-3">
-                        <input type="text" class="form-control" id="dealerEmail" name="email" required>
+                    <div class="form-group col-lg-6 mb-3">
+                        <label for="dealerEmail">Email address</label>
+                        <input type="email" class="form-control" id="dealerEmail" name="email" required maxlength="254" autocomplete="off">
                     </div>
-                </div>
-
-                <div class="row">
-                    <label for="dealerNotes">Dealer Notes:</label>
-                    <div class="form-group col-md-4 mb-3">
-                        <input type="text" class="form-control" id="dealerNotes" name="notes">
-                    </div>
-                </div>
-
-                <div class="row">
-                    <label for="number of tables">Number Of Tables: </label>
-                    <div class="form-group col-4 col-md-2 mb-3">
-                        <input class="form-control" type="number" min="1" name="number_of_tables"
-                            max="{{maxTablesAvailable}}" required>
+                    <div class="form-group col-6 col-md-3 mb-3">
+                        <label for="manualTables">Number of tables</label>
+                        <input class="form-control" id="manualTables" type="number" min="1" name="number_of_tables"
+                            max="{{maxTablesAvailable}}" value="1" required>
                         <div class="form-text text-white">Max: {{maxTablesAvailable}}</div>
                     </div>
+                    <div class="form-group col-md-9 mb-3">
+                        <label for="dealerNotes">Dealer notes (optional)</label>
+                        <input type="text" class="form-control" id="dealerNotes" name="notes" maxlength="200">
+                    </div>
                 </div>
-
-                <div class="col">
-                    <button type="submit" class="btn btn-primary">Add Dealer RSVP</button>
-                </div>
+                <button type="submit" class="btn btn-success">Add Dealer RSVP</button>
+                <div class="form-text text-white">An existing dealer's reservation will also appear in My RSVPs. No payment is collected.</div>
             </form>
+            <script>
+            (function () {
+                const name = document.getElementById('dealerName');
+                const email = document.getElementById('dealerEmail');
+                const selected = document.getElementById('manualDealerId');
+                const results = document.getElementById('manualDealerMatches');
+                const status = document.getElementById('manualDealerStatus');
+                const showId = document.getElementById('manualShowId').value;
+                let timer, request, sequence = 0;
+                function clearSelection() {
+                    if (selected.value) email.value = '';
+                    selected.value = '';
+                    email.readOnly = false;
+                }
+                name.addEventListener('input', () => {
+                    clearSelection(); clearTimeout(timer);
+                    if (request) request.abort();
+                    const version = ++sequence, query = name.value.trim();
+                    results.replaceChildren(); status.textContent = '';
+                    if (query.length < 2) return;
+                    status.textContent = 'Searching dealers…';
+                    timer = setTimeout(async () => {
+                        request = new AbortController();
+                        try {
+                            const response = await fetch('/admin/shows/' + encodeURIComponent(showId) + '/dealers?q=' + encodeURIComponent(query),
+                                { signal: request.signal, cache: 'no-store', headers: { Accept: 'application/json' } });
+                            if (!response.ok) throw new Error('Search unavailable');
+                            const items = await response.json();
+                            if (version !== sequence) return;
+                            status.textContent = items.length ? 'Choose the correct dealer:' : 'No matching dealer. Enter the email manually if this is an unregistered dealer.';
+                            for (const item of items) {
+                                const button = document.createElement('button');
+                                button.type = 'button';
+                                button.className = 'list-group-item list-group-item-action';
+                                button.textContent = item.name + ' — ' + item.email;
+                                button.addEventListener('click', () => {
+                                    ++sequence; selected.value = item.id;
+                                    name.value = item.name; email.value = item.email; email.readOnly = true;
+                                    results.replaceChildren(); status.textContent = 'Existing dealer selected.';
+                                    document.getElementById('manualTables').focus();
+                                });
+                                results.append(button);
+                            }
+                        } catch (error) {
+                            if (version === sequence && error.name !== 'AbortError')
+                                status.textContent = 'Dealer search unavailable. You can enter the email manually.';
+                        }
+                    }, 250);
+                });
+            })();
+            </script>
             {{else}}
-                <p>There are no more tables avaialable. To add a dealer, please increase number of tables for rent in this show's RSM listing.</p>
+            <p>There are no more tables available. Increase availability before adding a dealer.</p>
             {{/if}}
-        <br>
+        </section>
+        {{/if}}
         <hr>
         <h4>Dealer Information:</h4>
         <form action="/admin/edit-dealer-information/{{showId}}" method="post">
@@ -422,3 +467,4 @@
 </div>
 
 {{> footer}}
+

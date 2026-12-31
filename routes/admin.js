@@ -18,6 +18,7 @@ router.get('/rsvp-list/:id', requiresAuth(), admin_controller.render_rsvp_list);
 router.get('/print-view/:id', requiresAuth(), admin_controller.render_rsvp_print_view);
 
 // add dealer rsvp
+router.get('/shows/:id/dealers', requiresAuth(), admin_controller.searchReservationDealers);
 router.post('/add-dealer-rsvp', requiresAuth(), admin_controller.add_dealer_rsvp);
 
 // Confirm table rent paid outside the portal.
@@ -74,3 +75,4 @@ router.get('/error', requiresAuth(), (req, res) => {
 })
 
 module.exports = router;
+
