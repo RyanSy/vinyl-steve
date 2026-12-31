@@ -5,6 +5,11 @@ const admin_controller = require('../controllers/adminController');
 const dealer_controller = require('../controllers/dealerController');
 const rsvp_controller = require('../controllers/rsvpController');
 const email_controller = require('../controllers/emailController');
+const announcement_controller = require('../controllers/announcementController');
+
+// Regional announcement previews (no sending or publication writes).
+router.get('/regional-announcements', requiresAuth(), announcement_controller.preview);
+router.post('/regional-announcements/checklist', requiresAuth(), announcement_controller.saveChecklist);
 
 // render admin dashboard
 router.get('/', requiresAuth(), dealer_controller.check_if_dealer_exists, admin_controller.render_admin_dashboard);
