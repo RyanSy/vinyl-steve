@@ -1,0 +1,6 @@
+<article data-kind="{{kind}}" data-activity-token="{{token}}">
+<small class="mobile-activity-time">{{day}}</small><span class="mobile-activity-new" hidden>NEW</span><br>
+<strong><b class="mobile-activity-label" data-kind="{{kind}}">{{label}}</b> · {{#if dealerId}}<a href="/admin/dealers-list?dealer={{dealerId}}">{{dealer}}</a>{{else}}{{dealer}}{{/if}}</strong>
+<span>{{show}}{{#if date}} · {{date}}{{/if}}</span>{{#if paymentDetail}}<span>{{paymentDetail}}</span>{{/if}}
+</article>
+
