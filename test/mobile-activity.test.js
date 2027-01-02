@@ -51,3 +51,23 @@ test('mobile preview shows exactly 10 newest entries without changing desktop pa
     assert.equal(archive.mobileAdditional.length, 0);
 });
 
+// Use the same auto-registration and full view engine as app.js. HBS normalizes
+// hyphens in partial filenames to underscores; manual registration would hide that bug.
+test('real HBS engine renders mobile and desktop activity using registered partials', async () => {
+    const hbs = require('hbs');
+    const app = require('express')();
+    app.set('views', path.join(__dirname, '../views'));
+    app.set('view engine', 'hbs');
+    await new Promise((resolve, reject) => hbs.registerPartials(
+        path.join(__dirname, '../views/partials'), err => err ? reject(err) : resolve()));
+    assert.ok(hbs.handlebars.partials.mobile_activity_row);
+    const { dashboard, owners } = createDashboard();
+    const activity = await dashboard.activity(owners);
+    const html = await new Promise((resolve, reject) => app.render('admin-dashboard', {
+        ...activity, name: 'Test admin', isAdmin: true, shows: [], pastShows: [],
+        mobileActivityScope: 'fixture'
+    }, (err, rendered) => err ? reject(err) : resolve(rendered)));
+    const panel = html.split('id="mobile-activity-panel"')[1].split('class="mobile-activity-more"')[0];
+    assert.equal((panel.match(/data-activity-token=/g) || []).length, 10);
+    assert.equal((html.split('id="activity"')[1].match(/<article>/g) || []).length, 25);
+});
