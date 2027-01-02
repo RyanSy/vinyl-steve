@@ -197,10 +197,20 @@ exports.activity = async (owners, cursor) => {
     for (const row of activity) row.day = format.format(row.when);
     const token = row => row.when.getTime() + '-' + row.id;
     const more = rows.length > pageSize;
+    // Reuse the organizer-scoped, sorted activity feed; do not shorten the desktop page.
+    const mobileRows = activity.map(row => ({
+        ...row, token: token(row),
+        kind: row.isPayment ? 'paid' : row.label === 'Cancellation' ? 'cancellation' :
+            row.label === 'New dealer signup' ? 'signup' : row.label === 'Reservation' ?
+                'reservation' : 'waitlist'
+    }));
     return {
         activity, browsing: !!match,
+        mobileActivity: mobileRows.slice(0, match ? pageSize : 10),
+        mobileAdditional: match ? [] : mobileRows.slice(10),
         older: activity.length && (newer || more) ? 'older-' + token(activity[activity.length-1]) : null,
         newer: activity.length && (newer ? more : match) ? 'newer-' + token(activity[0]) : null
     };
 };
+
 
