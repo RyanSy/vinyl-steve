@@ -104,11 +104,11 @@
 <details open id="mobile-activity-panel">
 <summary><span class="mobile-activity-title">Recent Activity</span>{{#unless browsing}}<span class="mobile-activity-subtitle">Latest 10</span>{{/unless}}<span class="mobile-activity-new" id="mobile-activity-new-count" hidden></span></summary>
 {{#if browsing}}<div class="intro"><a href="/admin#mobile-activity">Back to latest</a>{{#if newer}} · <a href="/admin?activity={{newer}}#mobile-activity">Newer activity ↑</a>{{/if}}</div>{{/if}}
-{{#each mobileActivity}}{{> mobile-activity-row}}{{else}}<article>{{#if activityUnavailable}}Activity temporarily unavailable.{{else}}No activity found.{{/if}}</article>{{/each}}
+{{#each mobileActivity}}{{> mobile_activity_row}}{{else}}<article>{{#if activityUnavailable}}Activity temporarily unavailable.{{else}}No activity found.{{/if}}</article>{{/each}}
 {{#if mobileAdditional}}
 <details class="mobile-activity-more">
 <summary>View all recent activity</summary>
-{{#each mobileAdditional}}{{> mobile-activity-row}}{{/each}}
+{{#each mobileAdditional}}{{> mobile_activity_row}}{{/each}}
 {{#if older}}<div class="intro"><a class="button wide" href="/admin?activity={{older}}#mobile-activity">Older activity ↓</a></div>{{/if}}
 </details>
 {{else}}
