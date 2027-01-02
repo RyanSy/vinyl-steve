@@ -140,6 +140,9 @@ exports.render_admin_dashboard = async (req, res, next) => {
         if (dashboard.classic(req,res,'admin')) return res.render('admin',dataObject);
         const overview = dashboard.admin(dataObject,shows);
         overview.canViewHistory = activityOwners.includes('mayfieldmouse');
+        // Browser-local read markers must not mix different admin accounts.
+        overview.mobileActivityScope = require('node:crypto').createHash('sha256')
+            .update(req.oidc.user.sub || email).digest('hex');
         try { Object.assign(overview, await dashboard.activity(activityOwners, req.query.activity)); }
         catch { overview.activityUnavailable = true; }
         return res.render('admin-dashboard',overview);
@@ -626,4 +629,5 @@ exports.edit_archive_notes = async (req, res, next) => {
 
     next();
 };
+
 

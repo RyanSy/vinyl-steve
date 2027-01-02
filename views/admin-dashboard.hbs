@@ -6,6 +6,30 @@
 .vs.admin-dashboard main:has(#venues:target) .spread{display:none}
 .vs.admin-dashboard #venues article{display:grid;grid-template-columns:minmax(190px,1fr) minmax(0,1.6fr);gap:8px 24px}
 @media(max-width:760px){.vs.admin-dashboard #venues article{grid-template-columns:1fr}.vs.admin-dashboard .spread aside{grid-row:auto}}
+.vs.admin-dashboard #mobile-activity{display:none}
+@media(max-width:760px){
+  .vs.admin-dashboard #activity{display:none}
+  .vs.admin-dashboard #mobile-activity{display:block;margin:0!important;margin-top:0}
+  .vs.admin-dashboard #mobile-activity details{margin:0}
+  .vs.admin-dashboard #mobile-activity summary{padding:16px;line-height:1.3;color:var(--ink);font-size:16px}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-title{display:inline;color:var(--ink);font-size:22px;letter-spacing:-.035em}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-subtitle{display:inline;font-size:13px;margin-left:6px;font-weight:400;white-space:nowrap}
+  .vs.admin-dashboard #mobile-activity article{padding:11px 16px;border-left:4px solid #c5c8c3}
+  .vs.admin-dashboard #mobile-activity article[data-kind=paid]{border-left-color:#126b51}
+  .vs.admin-dashboard #mobile-activity article[data-kind=cancellation]{border-left-color:#a23928}
+  .vs.admin-dashboard #mobile-activity article[data-kind=reservation]{border-left-color:#2764a0}
+  .vs.admin-dashboard #mobile-activity article[data-kind=waitlist]{border-left-color:#b16b00}
+  .vs.admin-dashboard #mobile-activity article[data-kind=signup]{border-left-color:#7850a2}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-time{display:inline;font-size:12px;letter-spacing:0;text-transform:none;font-weight:400;color:var(--muted)}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-new{display:inline-block;background:#ffda40;color:#202121;border-radius:5px;padding:2px 6px;font-size:11px;font-weight:bold;vertical-align:middle;margin-left:6px}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-label[data-kind=paid]{color:#126b51}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-label[data-kind=cancellation]{color:#a23928}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-label[data-kind=reservation]{color:#245e91}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-label[data-kind=waitlist]{color:#814500}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-label[data-kind=signup]{color:#6e459b}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-more{border-top:1px solid var(--line)}
+  .vs.admin-dashboard #mobile-activity .mobile-activity-more summary{font-size:15px}
+}
 </style>
 <div class="vs admin-dashboard">
 <nav><a class="brand" href="/admin">VinylSteve <small>Admin</small></a>
@@ -76,6 +100,22 @@
 <article><div><a href="https://www.recordriots.com/cleveland/" target="_blank" rel="noopener">Woodside Event Center Gymnasium</a></div><div>5025 Mill Road, Broadview Heights, OH 44147<span><a href="tel:+14405269696">440-526-9696</a></span></div></article>
 </section>
 <div class="spread">
+<section class="listbox" id="mobile-activity" data-scope="{{mobileActivityScope}}" data-latest="{{#unless browsing}}true{{/unless}}" aria-label="Recent activity">
+<details open id="mobile-activity-panel">
+<summary><span class="mobile-activity-title">Recent Activity</span>{{#unless browsing}}<span class="mobile-activity-subtitle">Latest 10</span>{{/unless}}<span class="mobile-activity-new" id="mobile-activity-new-count" hidden></span></summary>
+{{#if browsing}}<div class="intro"><a href="/admin#mobile-activity">Back to latest</a>{{#if newer}} · <a href="/admin?activity={{newer}}#mobile-activity">Newer activity ↑</a>{{/if}}</div>{{/if}}
+{{#each mobileActivity}}{{> mobile-activity-row}}{{else}}<article>{{#if activityUnavailable}}Activity temporarily unavailable.{{else}}No activity found.{{/if}}</article>{{/each}}
+{{#if mobileAdditional}}
+<details class="mobile-activity-more">
+<summary>View all recent activity</summary>
+{{#each mobileAdditional}}{{> mobile-activity-row}}{{/each}}
+{{#if older}}<div class="intro"><a class="button wide" href="/admin?activity={{older}}#mobile-activity">Older activity ↓</a></div>{{/if}}
+</details>
+{{else}}
+{{#if older}}<div class="intro"><a class="button wide" href="/admin?activity={{older}}#mobile-activity">Older activity ↓</a></div>{{/if}}
+{{/if}}
+</details>
+</section>
 <div>
 <section class="listbox">
 <div class="actions filters" hidden>
@@ -142,6 +182,8 @@
 </dialog>
 </main></div>
 <script src="/table-editor.js" defer></script>
+<script src="/mobile-activity.js" defer></script>
 {{> footer}}
 <script src="/dashboard-filter.js" defer></script>
+
 
